@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/db/client";
+import { db, getPool } from "@/db/client";
 import { botUpdates, users } from "@/db/schema";
 import { ApiError, jsonError } from "@/lib/api";
 import { welcomeBannerDataUrl } from "@/lib/assets/welcome-banner";
@@ -28,7 +28,7 @@ const competitionInfo = [
   "🏆 Открывайте достижения.",
   "🎁 Наберите минимум 20 активных дней и участвуйте в розыгрыше призов.",
   "",
-  "Ноябрьский этап: с 1 по 30 ноября 2026 года по московскому времени.",
+  "Ноябрьский этап: с 1 по 27 ноября 2026 года по московскому времени.",
 ].join("\n");
 
 const welcomeMessage = [
@@ -88,7 +88,7 @@ export async function GET() {
   return NextResponse.json({
     ok: true,
     service: "telegram-webhook",
-    commands: [...publicGameCommands, ...adminGameCommands],
+    commands: [...publicGameCommands, "/balance", ...adminGameCommands],
     ratingCommand: "/rating_minutes",
     commit: process.env.RAILWAY_GIT_COMMIT_SHA ?? null,
     telegramWebhook,
@@ -131,6 +131,10 @@ export async function POST(request: Request) {
     const chatId = String(message.chat.id);
     const telegramId = String(message.from.id);
     const command = messageText.split(/\s+/)[0].split("@")[0].toLowerCase();
+    if (command === "/balance" && chatId !== telegramId) {
+      await sendTelegramMessage(chatId, "Чтобы узнать баланс, отправьте /balance боту в личном чате.");
+      return NextResponse.json({ ok: true });
+    }
     const [user] = await db.select().from(users).where(eq(users.telegramId, telegramId)).limit(1);
 
     if (await handleGameCommand(command, chatId, user ?? null)) {
@@ -153,6 +157,12 @@ export async function POST(request: Request) {
       await sendTelegramMessage(chatId, "Сначала зарегистрируйтесь в приложении. Доступные команды: /help", {
         buttonText: "Открыть приложение", buttonUrl: appUrl(),
       });
+    } else if (command === "/balance") {
+      const { rows: [wallet] } = await getPool().query<{ balance: number }>(
+        "SELECT balance FROM coin_wallets WHERE user_id = $1",
+        [user.id],
+      );
+      await sendTelegramMessage(chatId, `Ваш баланс: <b>${wallet?.balance ?? 0} GOSUP Coin</b>.`);
     } else if (command === "/progress") {
       const competition = await activeCompetition();
       const stats = await userStats(user.id, competition.id);
