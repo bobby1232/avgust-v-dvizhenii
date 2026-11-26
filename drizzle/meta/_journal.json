@@ -64,6 +64,13 @@
       "when": 1792840000000,
       "tag": "0008_gosup_coins",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795651200000,
+      "tag": "0009_november_contest_end_date",
+      "breakpoints": true
     }
   ]
 }

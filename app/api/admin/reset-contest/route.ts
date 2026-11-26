@@ -14,7 +14,7 @@ export async function POST(request: Request) {
       if (existing) return existing;
       const [previous] = await tx.select().from(competitions).where(eq(competitions.isActive, true)).limit(1);
       await tx.update(competitions).set({ isActive: false, updatedAt: new Date() }).where(eq(competitions.isActive, true));
-      const [created] = await tx.insert(competitions).values({ name: "Ноябрь в движении", startDate: "2026-11-01", endDate: "2026-11-30", timezone: "Europe/Moscow", isActive: true }).returning();
+      const [created] = await tx.insert(competitions).values({ name: "Ноябрь в движении", startDate: "2026-11-01", endDate: "2026-11-27", timezone: "Europe/Moscow", isActive: true }).returning();
       const [settings] = previous ? await tx.select().from(contestSettings).where(eq(contestSettings.competitionId, previous.id)).limit(1) : [];
       await tx.insert(contestSettings).values({ competitionId: created.id, minimumDurationMinutes: settings?.minimumDurationMinutes ?? 20, reminderTime: settings?.reminderTime ?? "20:00:00", reportChatId: settings?.reportChatId, remindersEnabled: settings?.remindersEnabled ?? true, weeklyReportEnabled: settings?.weeklyReportEnabled ?? true });
       await tx.insert(auditLogs).values({ actorTelegramId: actor.id, action: "competition.created", entityType: "competition", entityId: String(created.id), payload: { previousCompetitionId: previous?.id, historyPreserved: true } });
