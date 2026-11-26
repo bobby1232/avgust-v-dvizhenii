@@ -7,7 +7,8 @@ import { ApiError, jsonError } from "@/lib/api";
 import { welcomeBannerDataUrl } from "@/lib/assets/welcome-banner";
 import { activeCompetition, userStats } from "@/lib/data";
 import { adminGameCommands, handleGameCommand, publicGameCommands } from "@/lib/bot-game-command-router";
-import { appUrl, sendTelegramMessage, sendTelegramPhotoPost, setTelegramHeartReaction, telegramRequest } from "@/lib/telegram-bot";
+import { isAdminTelegramId } from "@/lib/telegram";
+import { appUrl, escapeTelegramHtml, sendLongTelegramMessage, sendTelegramMessage, sendTelegramPhotoPost, setTelegramHeartReaction, telegramRequest } from "@/lib/telegram-bot";
 
 const updateSchema = z.object({
   update_id: z.number().int().nonnegative(),
@@ -88,7 +89,7 @@ export async function GET() {
   return NextResponse.json({
     ok: true,
     service: "telegram-webhook",
-    commands: [...publicGameCommands, "/balance", ...adminGameCommands],
+    commands: [...publicGameCommands, "/balance", ...adminGameCommands, "/admin_balances"],
     ratingCommand: "/rating_minutes",
     commit: process.env.RAILWAY_GIT_COMMIT_SHA ?? null,
     telegramWebhook,
@@ -131,6 +132,28 @@ export async function POST(request: Request) {
     const chatId = String(message.chat.id);
     const telegramId = String(message.from.id);
     const command = messageText.split(/\s+/)[0].split("@")[0].toLowerCase();
+    if (command === "/admin_balances") {
+      if (!isAdminTelegramId(telegramId)) {
+        await sendTelegramMessage(chatId, "Команда доступна только администраторам.");
+      } else if (chatId !== telegramId) {
+        await sendTelegramMessage(chatId, "Отправьте /admin_balances боту в личном чате.");
+      } else {
+        const { rows: balances } = await getPool().query<{ display_name: string; balance: number }>(`
+          SELECT u.display_name, COALESCE(w.balance, 0) AS balance
+          FROM users AS u
+          LEFT JOIN coin_wallets AS w ON w.user_id = u.id
+          ORDER BY balance DESC, u.display_name, u.id
+        `);
+        const lines = balances.map(({ display_name, balance }) =>
+          `${escapeTelegramHtml(display_name.replace(/\s+/g, " "))} — ${balance}`,
+        );
+        await sendLongTelegramMessage(chatId, [
+          "<b>Балансы участников · GOSUP Coin</b>",
+          ...(lines.length ? lines : ["Участников пока нет."]),
+        ].join("\n"));
+      }
+      return NextResponse.json({ ok: true });
+    }
     if (command === "/balance" && chatId !== telegramId) {
       await sendTelegramMessage(chatId, "Чтобы узнать баланс, отправьте /balance боту в личном чате.");
       return NextResponse.json({ ok: true });

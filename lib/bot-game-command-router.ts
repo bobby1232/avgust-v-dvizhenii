@@ -64,6 +64,7 @@ const completeHelp = [
   "<b>Администратору</b>",
   "/waiting — кто сегодня ещё не отметился",
   "/admin_stats — административная статистика",
+  "/admin_balances — балансы участников (в личном чате)",
 ].join("\n");
 
 async function sendComeback(chatId: string): Promise<void> {
