@@ -4,7 +4,7 @@
 
 - Railway PostgreSQL major: 18.
 - Persistent volume: 5000 MB; observed used space approximately 0.684 GB.
-- Public TCP proxy существует, но credentials не выводились. Railway CLI OAuth успешно настроен; соединение к proxy из execution environment получает `connection refused`. Railway SSH видит зарегистрированный account key `server-access`, но приватного ключа в execution environment нет.
+- Public TCP proxy существует, но credentials не выводились. Railway CLI OAuth успешно настроен. Public proxy port 14270 и `ssh.railway.com:22` возвращают `connection refused` даже при разовом прямом сетевом запуске. Временный SSH key был зарегистрирован для проверки и затем полностью удалён; проблема не связана с отсутствием ключа.
 - Реальная schema/row inventory заблокирована до CLI/SQL-доступа.
 
 ## Ожидаемая схема по commit `fe23879`

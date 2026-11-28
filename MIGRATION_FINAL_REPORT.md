@@ -22,7 +22,7 @@
 
 ## Блокеры
 
-1. Railway CLI OAuth завершён, но public PostgreSQL proxy отклоняет соединение, а для `railway ssh` в этой сессии отсутствует приватный ключ. Нужен временный зарегистрированный SSH key или приватная часть существующего `server-access`.
+1. Railway CLI OAuth завершён, временный SSH key был зарегистрирован и удалён после проверки. Execution network отклоняет оба доступных пути: public PostgreSQL proxy port 14270 и Railway SSH port 22. Native manual backup API также недоступен для аккаунта. Dump необходимо снять из домашнего сервера/другой сети либо после включения Railway database tools.
 2. Эта execution session не имеет SSH/Coolify/Tailscale доступа к домашнему серверу.
 3. До доступа к home database нельзя исключить уникальные или более свежие записи.
 

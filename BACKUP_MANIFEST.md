@@ -6,12 +6,21 @@
 
 | Artifact | Status | Required verification |
 |---|---|---|
-| Railway PostgreSQL custom dump | BLOCKED: public TCP proxy refuses this runner; Railway SSH has no local private key | `pg_restore --list`, isolated restore, SHA-256 |
+| Railway PostgreSQL custom dump | BLOCKED: outbound connections to Railway ports 14270 and 22 are refused by the execution network | `pg_restore --list`, isolated restore, SHA-256 |
+| Railway native volume snapshot | BLOCKED: Railway database/backup tools are not enabled for this account | verify completion, size and retention |
 | Railway globals/metadata | BLOCKED | roles/owners inventory without secrets |
 | Home PostgreSQL custom dump | BLOCKED: no home access | isolated restore, SHA-256 |
 | Home application volumes | BLOCKED | archive listing + SHA-256 |
 | Coolify configuration snapshot | BLOCKED | redact secrets, restricted permissions |
 | Infrastructure snapshot | partial | Railway inventory captured in audit docs |
+
+## Выполненные безопасные попытки
+
+- Railway CLI OAuth успешно завершён.
+- Public PostgreSQL endpoint проверен через PostgreSQL 18 client: TCP connection refused.
+- Временный Ed25519 key `codex-migration-20261128` был зарегистрирован и проверен, но `ssh.railway.com:22` также недоступен из execution network.
+- Регистрация временного ключа удалена; обе локальные копии private/public key удалены. В Railway остался только исходный `server-access`.
+- Запрос штатного manual volume backup отклонён платформой: database tools для аккаунта не включены.
 
 ## Storage requirements
 
