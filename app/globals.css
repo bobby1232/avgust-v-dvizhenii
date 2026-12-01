@@ -306,6 +306,20 @@ button { color: inherit; }
 .winter-skin .streak-orbit span { box-shadow: 0 0 22px #bfe7fa44; }
 .winter-skin .progress-hero,
 .winter-skin .ring > div { background: #d9eefa; }
+.primary.winter-save-activity {
+  background: #bfe7fa;
+  color: #163d60;
+}
+.winter-skin .community-view .report-card {
+  background: linear-gradient(135deg, #e1f1fc, #bddff3);
+  color: var(--green);
+}
+.winter-skin .community-view .report-stats div { border-color: #8db4cf; }
+.winter-skin .community-view .report-stats span { color: #365d79; }
+.winter-skin .community-view .person-avatar {
+  background: #d2eafb;
+  color: var(--green);
+}
 .winter-skin .bottom-nav { background: #fafdffed; }
 .winter-skin .bottom-nav button:not(.active) { color: var(--muted); }
 
