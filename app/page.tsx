@@ -157,12 +157,13 @@ function isDecemberContest(contest?: CompetitionDto) {
 
 function ContestSnow() {
   return <div className="contest-snow" aria-hidden="true">
-    {Array.from({ length: 20 }, (_, index) => (
+    {Array.from({ length: 32 }, (_, index) => (
       <span key={index} style={{
         left: `${(index * 37 + 3) % 97}%`,
-        animationDelay: `${(index % 7) * 120}ms`,
-        animationDuration: `${2700 + (index % 5) * 450}ms`,
-      }}/>
+        top: `${index % 2 === 0 ? (index * 53 + 7) % 92 : -5}%`,
+        animationDelay: `${(index % 7) * 140}ms`,
+        animationDuration: `${3900 + (index % 5) * 500}ms`,
+      }}>{index % 3 === 0 ? "❄" : "•"}</span>
     ))}
   </div>;
 }
@@ -623,6 +624,7 @@ export default function Home() {
   const decemberOpen = !walletOpen && isDecemberContest(viewedContest);
   const decemberHome = isDecemberContest(me?.competition);
   return <main className="app-shell">
+    {decemberOpen && <ContestSnow key={selectedContest}/>}
     <section className={decemberOpen ? "phone winter-skin" : "phone"}>
       <header className="topbar">
         <button className="brand" onClick={() => setTab("today")}><span className="brand-mark">G</span><span>GOSUP GAMES<br/><b>ДВИЖЕНИЕ КАЖДЫЙ ДЕНЬ</b></span></button>
@@ -632,7 +634,6 @@ export default function Home() {
         </button>
       </header>
       <div className="page-heading">
-        {decemberOpen && <ContestSnow key={selectedContest}/>}
         <p>{walletOpen?"GOSUP Games · Личный кошелёк":`${me?.competition.name} · Europe/Moscow`}</p>
         <h1>{walletOpen?"Мой кошелёк":tab === "today" ? `Привет, ${user?.displayName.split(" ")[0] ?? "участник"}` : tab === "progress" ? "Мой прогресс" : tab === "community" ? "Двигаемся вместе" : "Управление"}</h1>
       </div>
