@@ -150,6 +150,24 @@ function prepareActivityPhoto(file: File): Promise<string> {
 
 type ContestChoice = CompetitionDto & {phase:"before"|"active"|"after"};
 type ArchiveResults = {totalActiveDays:number;participants:{id:number;displayName:string;activeDays:number}[];winners:{drawId:number;position:number;drawnAt:string;displayName:string}[]};
+
+function isDecemberContest(contest?: CompetitionDto) {
+  return contest?.startDate.slice(5, 7) === "12";
+}
+
+function ContestSnow() {
+  return <div className="contest-snow" aria-hidden="true">
+    {Array.from({ length: 32 }, (_, index) => (
+      <span key={index} style={{
+        left: `${(index * 37 + 3) % 97}%`,
+        top: `${index % 2 === 0 ? (index * 53 + 7) % 92 : -5}%`,
+        animationDelay: `${(index % 7) * 140}ms`,
+        animationDuration: `${3900 + (index % 5) * 500}ms`,
+      }}>{index % 3 === 0 ? "❄" : "•"}</span>
+    ))}
+  </div>;
+}
+
 export default function Home() {
   const [contests,setContests]=useState<ContestChoice[]>([]);
   const [selectedContest,setSelectedContest]=useState<number|null>(null);
@@ -600,8 +618,14 @@ export default function Home() {
   if (error) return <main className="app-shell"><section className="phone"><div className="page-heading"><p>Не удалось открыть приложение</p><h1>{error}</h1><button className="primary" onClick={() => void load()}>Повторить</button></div></section></main>;
 
   const novemberTheme=contests.some(c=>c.isActive&&/ноябр|november/i.test(c.name));
+  const viewedContest = selectedContest === me?.competition.id
+    ? me?.competition
+    : contests.find((contest) => contest.id === selectedContest);
+  const decemberOpen = !walletOpen && isDecemberContest(viewedContest);
+  const decemberHome = isDecemberContest(me?.competition);
   return <main className="app-shell">
-    <section className="phone">
+    {decemberOpen && <ContestSnow key={selectedContest}/>}
+    <section className={decemberOpen ? "phone winter-skin" : "phone"}>
       <header className="topbar">
         <button className="brand" onClick={() => setTab("today")}><span className="brand-mark">G</span><span>GOSUP GAMES<br/><b>ДВИЖЕНИЕ КАЖДЫЙ ДЕНЬ</b></span></button>
         <button className="avatar" onClick={() => setShowAvatarEditor(true)} aria-label="Изменить фотографию профиля">
@@ -618,7 +642,22 @@ export default function Home() {
       {!walletOpen&&<>
       {selectedContest===null&&<div className={`gosup-home${novemberTheme?" november-skin":""}`}>
         <div className="gh-welcome"><span>{novemberTheme?"🍂 Твой ноябрь начинается здесь":"С возвращением!"}</span><h1>Привет, {user?.displayName.split(" ")[0] ?? "участник"} <span aria-hidden="true">👋</span></h1>{novemberTheme&&<p className="gh-autumn-caption">Двигайся в своём ритме</p>}</div>
-        {me?.competition&&<section className="section" style={{margin:"16px 0 22px",padding:"20px",borderRadius:24,background:"#fff9ef",border:"1px solid #e5d5bc"}}><span style={{fontSize:13,color:"#94663f",fontWeight:700}}>🍁 ТЕКУЩИЙ КОНКУРС</span><h2 style={{margin:"10px 0 6px",color:"#2e4839"}}>{me.competition.name}</h2><p style={{margin:"0 0 16px",color:"#6b7167"}}>{days} активных дней · {streak} дней подряд</p><button className="primary" onClick={()=>{setSelectedContest(me.competition.id);setTab("today");if(canCheckin&&me.registered)setShowCheckin(true)}}>{canCheckin&&me.registered?"＋ Добавить активность":"Перейти в конкурс →"}</button><button className="text-button" onClick={()=>{setSelectedContest(me.competition.id);setTab("today")}}>Посмотреть конкурс и прогресс →</button></section>}
+        {me?.competition && (
+          <section className={decemberHome ? "section current-contest current-contest-winter" : "section current-contest"}>
+            <span>{decemberHome ? "❄" : "🍁"} ТЕКУЩИЙ КОНКУРС</span>
+            <h2>{me.competition.name}</h2>
+            <p>{days} активных дней · {streak} дней подряд</p>
+            <button className="primary" onClick={() => {
+              setSelectedContest(me.competition.id);
+              setTab("today");
+              if (canCheckin && me.registered) setShowCheckin(true);
+            }}>{canCheckin && me.registered ? "＋ Добавить активность" : "Перейти в конкурс →"}</button>
+            <button className="text-button" onClick={() => {
+              setSelectedContest(me.competition.id);
+              setTab("today");
+            }}>Посмотреть конкурс и прогресс →</button>
+          </section>
+        )}
         <section className="gh-wallet" aria-label="GOSUP Coins" style={{padding:"18px 20px",marginBottom:20}}>
           <button className="gh-wallet-top" onClick={()=>setWalletOpen(true)}><span className="gh-wallet-label"><span className="gh-wallet-symbol">◈</span> Мой кошелёк</span><span className="gh-wallet-chevron">↗</span></button>
           <button className="gh-wallet-balance" onClick={()=>setWalletOpen(true)}><strong>{homeBalance===null?"—":new Intl.NumberFormat("ru-RU").format(homeBalance)} <em>G</em></strong><small>GOSUP Coins · Игровой баланс</small></button>
@@ -626,7 +665,7 @@ export default function Home() {
         </section>
         <div className="gh-section-heading"><h2>Мои активности</h2><span>{novemberTheme?"Ноябрьский сезон":"Все конкурсы"}</span></div>
         <div className="gh-competitions">
-          {contests.filter(c=>c.isActive).map(c=><article className="gh-competition" key={c.id}><button className="gh-competition-main" disabled={archiveLoading} onClick={()=>void selectContest(c.id)}><span className="gh-competition-icon active">{/ноябр|november/i.test(c.name)?"🍁":"↗"}</span><span className="gh-competition-copy"><strong>{c.name}</strong><small>{c.phase==="before"?`Старт ${c.startDate.split("-").reverse().join(".")}`:"Активный сезон · Участвовать"}</small></span><span className="gh-arrow">›</span></button><button className="gh-competition-cta" onClick={()=>void selectContest(c.id)} disabled={archiveLoading}>Открыть конкурс <span>→</span></button></article>)}
+          {contests.filter(c=>c.isActive).map(c=><article className="gh-competition" key={c.id}><button className="gh-competition-main" disabled={archiveLoading} onClick={()=>void selectContest(c.id)}><span className="gh-competition-icon active">{isDecemberContest(c) ? "❄" : /ноябр|november/i.test(c.name) ? "🍁" : "↗"}</span><span className="gh-competition-copy"><strong>{c.name}</strong><small>{c.phase==="before"?`Старт ${c.startDate.split("-").reverse().join(".")}`:"Активный сезон · Участвовать"}</small></span><span className="gh-arrow">›</span></button><button className="gh-competition-cta" onClick={()=>void selectContest(c.id)} disabled={archiveLoading}>Открыть конкурс <span>→</span></button></article>)}
           {contests.filter(c=>!c.isActive).map(c=><button key={c.id} className="gh-competition gh-archived" disabled={archiveLoading} onClick={()=>void selectContest(c.id)}><span className="gh-competition-icon archived">🏆</span><span className="gh-competition-copy"><strong>{c.name}</strong><small>Завершён · Результаты</small></span><span className="gh-arrow">›</span></button>)}
           {!contests.length&&<p className="gh-empty">Конкурсы пока не опубликованы.</p>}
         </div>
@@ -660,7 +699,7 @@ export default function Home() {
         {me?.competition.endDate && new Date() > new Date(`${me.competition.endDate}T20:59:59Z`) && <section className="section"><div className="final-card"><h3>{user?.displayName} прошёл август в игре</h3><p>{days} активных дней<br/>Максимальная серия — {stats?.maxStreak ?? 0} дней<br/>{stats?.achievementCount ?? 0} достижений<br/>Любимая активность — {stats?.favoriteActivity ?? "не определена"}</p><button className="primary" onClick={() => void shareFinalCard()}>Сохранить или отправить</button></div></section>}
       </div>}
 
-      {tab === "community" && <div className="view">
+      {tab === "community" && <div className="view community-view">
         <section className="report-card"><span className="eyebrow">Без мест и спортивных баллов</span><h2>Двигаемся<br/>вместе</h2><div className="report-stats"><div><b>{community.registeredParticipants}</b><span>участников</span></div><div><b>{community.totalActiveDays}</b><span>активных дней вместе</span></div></div></section>
         <section className="section"><div className="people-list">{community.participants.map((participant) => <article key={participant.id}><span className="person-avatar">{participant.displayName[0]}</span><div><b>{participant.displayName}</b><small>{participant.department || "Без подразделения"} · {participant.activeDays} дней</small></div><span className="series">↗ {participant.currentStreak}</span></article>)}</div></section>
       </div>}
@@ -681,7 +720,7 @@ export default function Home() {
 
     {selectedContest===me?.competition.id&&!me?.registered && <div className="modal-backdrop"><section className="modal"><span className="eyebrow">GOSUP GAMES | Движение каждый день</span><h2>Движение каждый день</h2><p>В период конкурса отмечайте осознанную физическую активность длительностью от 20 минут.</p><button className="text-button" onClick={() => setShowRules(true)}>Прочитать полные правила</button><label className="note-field">Отображаемое имя<input maxLength={120} value={name} onChange={(event) => setName(event.target.value)}/></label><label className="note-field">Подразделение<input maxLength={120} value={department} onChange={(event) => setDepartment(event.target.value)} placeholder="Необязательно"/></label><button className="primary" onClick={() => void register()}>Вступить в игру</button></section></div>}
 
-    {showCheckin && <div className="modal-backdrop"><section className="modal"><button className="modal-close" onClick={() => setShowCheckin(false)}>×</button><span className="eyebrow">Активность дня</span><h2>Что сегодня делали?</h2><label className="note-field">Вид активности<select value={activityType} onChange={(event) => setActivityType(event.target.value)}>{activityTypes.map((type) => <option key={type}>{type}</option>)}</select></label>{activityType === "Другое" && <label className="note-field">Название активности<input maxLength={120} value={customActivityName} onChange={(event) => setCustomActivityName(event.target.value)}/><small>{fieldErrors.customActivityName?.[0]}</small></label>}<label className="note-field">Продолжительность, минут<input type="text" inputMode="numeric" pattern="[0-9]*" enterKeyHint="done" maxLength={4} value={durationMinutes} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setDurationMinutes(event.target.value.replace(/\D/g, "").replace(/^0+(?=\d)/, ""))}/><small>{fieldErrors.durationMinutes?.[0]}</small></label><label className="note-field">Описание<input maxLength={300} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Необязательно"/></label><label className="photo-proof">Фото подтверждения (1–2)<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => void selectEvidencePhotos(event)}/><span className="photo-proof-grid">{evidencePhotos.map((photo, index) => <img key={index} src={photo} alt={`Подтверждение ${index + 1}`}/>)}</span><small>{fieldErrors.evidencePhotos?.[0] || "Обязательно приложите одно или два фото"}</small></label><button className="primary" onClick={() => void checkin()}>Сохранить активность</button></section></div>}
+    {showCheckin && <div className="modal-backdrop"><section className="modal"><button className="modal-close" onClick={() => setShowCheckin(false)}>×</button><span className="eyebrow">Активность дня</span><h2>Что сегодня делали?</h2><label className="note-field">Вид активности<select value={activityType} onChange={(event) => setActivityType(event.target.value)}>{activityTypes.map((type) => <option key={type}>{type}</option>)}</select></label>{activityType === "Другое" && <label className="note-field">Название активности<input maxLength={120} value={customActivityName} onChange={(event) => setCustomActivityName(event.target.value)}/><small>{fieldErrors.customActivityName?.[0]}</small></label>}<label className="note-field">Продолжительность, минут<input type="text" inputMode="numeric" pattern="[0-9]*" enterKeyHint="done" maxLength={4} value={durationMinutes} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setDurationMinutes(event.target.value.replace(/\D/g, "").replace(/^0+(?=\d)/, ""))}/><small>{fieldErrors.durationMinutes?.[0]}</small></label><label className="note-field">Описание<input maxLength={300} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Необязательно"/></label><label className="photo-proof">Фото подтверждения (1–2)<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => void selectEvidencePhotos(event)}/><span className="photo-proof-grid">{evidencePhotos.map((photo, index) => <img key={index} src={photo} alt={`Подтверждение ${index + 1}`}/>)}</span><small>{fieldErrors.evidencePhotos?.[0] || "Обязательно приложите одно или два фото"}</small></label><button className={decemberOpen ? "primary winter-save-activity" : "primary"} onClick={() => void checkin()}>Сохранить активность</button></section></div>}
 
     {showRules && <div className="modal-backdrop"><section className="modal rules-modal"><button className="modal-close" onClick={() => setShowRules(false)}>×</button><span className="eyebrow">Правила</span><h2>Движение каждый день</h2><p>Игровой день: 00:00–23:59 по Москве. Подходит любая выделенная физическая активность от 20 минут. К каждой активности обязательно приложите фото из приложения или с часов. Если такой возможности нет — сфотографируйте себя рядом с местом или инвентарём для спортивной активности. Несколько тренировок можно сохранить, но календарный день и серия увеличиваются максимум на один. Пропуск обнуляет текущую серию, но не исключает из игры. 20 активных дней дают допуск к розыгрышу. Спортивные результаты участников не сравниваются.</p><b>Не важно, что ты делаешь. Важно — не останавливаться.</b></section></div>}
     {showCompetitionReset && <div className="modal-backdrop"><section className="modal"><button className="modal-close" onClick={() => setShowCompetitionReset(false)}>×</button><span className="eyebrow">Сохранение истории</span><h2>Подготовить ноябрьский конкурс</h2><p>Конкурс 1–27 ноября 2026. Участники, активности и победители августа сохраняются.</p><label className="note-field">Название конкурса<input readOnly maxLength={160} value={competitionName} onChange={(event) => setCompetitionName(event.target.value)}/></label><label className="note-field">Дата начала<input readOnly type="date" value={competitionStartDate} onChange={(event) => setCompetitionStartDate(event.target.value)}/></label><label className="note-field">Дата окончания<input readOnly type="date" value={competitionEndDate} onChange={(event) => setCompetitionEndDate(event.target.value)}/></label><label className="note-field">Для подтверждения введите «НАЧАТЬ ЗАНОВО»<input value={competitionResetConfirmation} onChange={(event) => setCompetitionResetConfirmation(event.target.value)}/></label><button className="primary danger" disabled={competitionResetConfirmation !== "НАЧАТЬ ЗАНОВО" || !competitionName.trim() || !competitionStartDate || !competitionEndDate} onClick={() => void resetCompetition()}>Подготовить ноябрь</button></section></div>}
