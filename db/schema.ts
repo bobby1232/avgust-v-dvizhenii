@@ -42,6 +42,7 @@ export const activities = pgTable("activities", {
   userId: bigint("user_id", { mode: "number" }).notNull().references(() => users.id, { onDelete: "cascade" }),
   activityDate: date("activity_date", { mode: "string" }).notNull(),
   activityType: varchar("activity_type", { length: 120 }).notNull(),
+  isOutdoor: boolean("is_outdoor"),
   customActivityName: varchar("custom_activity_name", { length: 120 }),
   durationMinutes: integer("duration_minutes").notNull().default(20),
   description: varchar("description", { length: 300 }),

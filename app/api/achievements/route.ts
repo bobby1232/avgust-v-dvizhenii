@@ -10,7 +10,7 @@ export async function GET() {
       registeredUser(session.id),
     ]);
     const stats = await userStats(user.id, competition.id);
-    return NextResponse.json({ achievements: stats.achievements });
+    return NextResponse.json({ achievements: stats.achievements, seasonCollection: stats.seasonCollection });
   } catch (error) {
     return jsonError(error, "achievements");
   }

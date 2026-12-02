@@ -71,6 +71,13 @@
       "when": 1795651200000,
       "tag": "0009_november_contest_end_date",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796169600000,
+      "tag": "0010_december_2026",
+      "breakpoints": true
     }
   ]
 }

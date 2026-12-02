@@ -8,6 +8,23 @@ import { getGroupFeedSchedule, getMoscowTime } from "./group-feed-schedule";
 import { escapeTelegramHtml as h, sendLongTelegramMessage, sendTelegramPhotoPost, TelegramApiError } from "./telegram-bot";
 
 type Event = typeof groupFeedEvents.$inferSelect;
+type ClaimedEventRow = Pick<Event, "payload" | "status"> & {
+  id: string;
+  competition_id: string;
+  event_type: string;
+  entity_type: string;
+  entity_id: string;
+  dedupe_key: string;
+  available_at: Date;
+  sent_at: Date | null;
+  telegram_message_id: string | null;
+  attempt_count: number;
+  last_attempt_at: Date | null;
+  error_message: string | null;
+  created_at: Date;
+  updated_at: Date;
+};
+type ActivityPayload = ReturnType<typeof import("./group-feed-outbox").activityFeedPayload>;
 const MAX_ATTEMPTS = 5;
 
 function shortError(error: unknown) {
@@ -22,7 +39,7 @@ async function claimEvents(competitionId: number, digestIntervalMinutes: number,
     await client.query("BEGIN");
     await client.query(`UPDATE group_feed_events SET status='failed', error_message='Processing lease expired', updated_at=now()
       WHERE competition_id=$1 AND status='processing' AND last_attempt_at < now() - interval '10 minutes'`, [competitionId]);
-    const result = await client.query<Event>(`WITH picked AS (
+    const result = await client.query<ClaimedEventRow>(`WITH picked AS (
       SELECT id FROM group_feed_events WHERE competition_id=$1 AND available_at<=now()
         AND (event_type <> 'activity'
           OR $4::boolean = true
@@ -35,8 +52,8 @@ async function claimEvents(competitionId: number, digestIntervalMinutes: number,
       last_attempt_at=now(), updated_at=now(), error_message=NULL FROM picked WHERE e.id=picked.id RETURNING e.*`,
       [competitionId, MAX_ATTEMPTS, digestIntervalMinutes, publishEachActivityEnabled]);
     await client.query("COMMIT");
-    return result.rows.map((row: any) => ({
-      ...row,
+    return result.rows.map((row) => ({
+      id: Number(row.id), payload: row.payload, status: row.status,
       competitionId: Number(row.competition_id), eventType: row.event_type, entityType: row.entity_type,
       entityId: String(row.entity_id), dedupeKey: row.dedupe_key, availableAt: row.available_at,
       sentAt: row.sent_at, telegramMessageId: row.telegram_message_id, attemptCount: row.attempt_count,
@@ -111,7 +128,7 @@ function participantName(displayName: unknown, telegramUsername: unknown) {
 
 function activityText(events: Event[], todayActive: number, total: number, todayActivities: number) {
   const lines = events.map((event) => {
-    const p = event.payload as any;
+    const p = event.payload as ActivityPayload;
     const name = p.activityType === "Другое" ? p.customActivityName || p.activityType : p.activityType;
     const detail = p.description ? ` — ${h(String(p.description).slice(0, 140))}` : "";
     const dept = p.department ? ` (${h(p.department)})` : "";
@@ -125,7 +142,7 @@ function activityText(events: Event[], todayActive: number, total: number, today
 }
 
 function singleActivityText(event: Event) {
-  const p = event.payload as any;
+  const p = event.payload as ActivityPayload;
   const name = p.activityType === "Другое" ? p.customActivityName || p.activityType : p.activityType;
   const detail = p.description ? `\n${h(String(p.description).slice(0, 300))}` : "";
   const dept = p.department ? ` (${h(p.department)})` : "";

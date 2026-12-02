@@ -7,6 +7,7 @@ import { activeCompetition, registeredUser } from "@/lib/data";
 import { isCompetitionDay } from "@/lib/competition-time";
 import { assertActiveActivityType, rebuildActivityDayAndAchievements } from "@/lib/activity-service";
 import { adminActivityPatchSchema, adminActivitySchema } from "@/lib/validation";
+import { reconcileWinterAchievements } from "@/lib/achievement-service";
 import { enqueueActivityEvent } from "@/lib/group-feed-outbox";
 
 export async function GET() {
@@ -38,12 +39,13 @@ export async function POST(request: Request) {
     await assertActiveActivityType(parsed.data.activityType);
     const [target] = await db.select().from(users).where(eq(users.id, parsed.data.userId)).limit(1);
     if (!target) throw new ApiError(404, "Участник не найден", "USER_NOT_FOUND");
-    const activity = await db.transaction(async (tx) => {
+    const { activity, winterAwards } = await db.transaction(async (tx) => {
       const [created] = await tx.insert(activities).values({
       competitionId: competition.id,
       userId: target.id,
       activityDate: parsed.data.activityDate,
       activityType: parsed.data.activityType,
+      isOutdoor: parsed.data.isOutdoor,
       customActivityName: parsed.data.customActivityName || null,
       durationMinutes: parsed.data.durationMinutes,
       description: parsed.data.description || null,
@@ -60,11 +62,12 @@ export async function POST(request: Request) {
       newValue: created,
       comment: parsed.data.comment || null,
       });
-      return created;
+      const winterAwards = await reconcileWinterAchievements(tx, competition, target.id, actorUser.id);
+      return { activity: created, winterAwards };
     });
     const recalculation = await rebuildActivityDayAndAchievements(
       competition, target.id, activity.activityDate, actorUser.id);
-    return NextResponse.json({ activity, ...recalculation }, { status: 201 });
+    return NextResponse.json({ activity, ...recalculation, awardedAchievements: [...recalculation.awardedAchievements, ...winterAwards] }, { status: 201 });
   } catch (error) {
     return jsonError(error, "admin.activities.post");
   }
@@ -77,11 +80,6 @@ export async function PATCH(request: Request) {
     if (!parsed.success) throw new ApiError(400, "Проверьте данные активности", "VALIDATION_ERROR", zodDetails(parsed.error));
     const competition = await activeCompetition();
     const actorUser = await registeredUser(actor.id);
-    const [previous] = await db.select().from(activities).where(and(
-      eq(activities.id, parsed.data.id),
-      eq(activities.competitionId, competition.id),
-    )).limit(1);
-    if (!previous) throw new ApiError(404, "Активность не найдена", "ACTIVITY_NOT_FOUND");
     if (parsed.data.activityDate && !isCompetitionDay(parsed.data.activityDate, competition)) {
       throw new ApiError(400, "Дата находится за пределами конкурса", "OUTSIDE_COMPETITION");
     }
@@ -94,7 +92,12 @@ export async function PATCH(request: Request) {
       updatedBy: actorUser.id,
       updatedAt: new Date(),
     };
-    const activity = await db.transaction(async (tx) => {
+    const { activity, previous, winterAwards } = await db.transaction(async (tx) => {
+      const [previous] = await tx.select().from(activities).where(and(
+        eq(activities.id, id),
+        eq(activities.competitionId, competition.id),
+      )).for("update");
+      if (!previous) throw new ApiError(404, "Активность не найдена", "ACTIVITY_NOT_FOUND");
       const [updated] = await tx.update(activities).set(values).where(eq(activities.id, id)).returning();
       if (previous.status !== "approved" && updated.status === "approved") {
         const [owner] = await tx.select().from(users).where(eq(users.id, updated.userId)).limit(1);
@@ -109,12 +112,20 @@ export async function PATCH(request: Request) {
       newValue: updated,
       comment: comment || null,
       });
-      return updated;
+      const affectedUsers = [...new Set([previous.userId, updated.userId])].sort((a, b) => a - b);
+      const winterAwards = [];
+      for (const userId of affectedUsers) {
+        const awards = await reconcileWinterAchievements(tx, competition, userId, actorUser.id);
+        if (userId === updated.userId) winterAwards.push(...awards);
+      }
+      return { activity: updated, previous, winterAwards };
     });
-    await rebuildActivityDayAndAchievements(competition, previous.userId, previous.activityDate, actorUser.id);
+    if (previous.userId !== activity.userId || previous.activityDate !== activity.activityDate) {
+      await rebuildActivityDayAndAchievements(competition, previous.userId, previous.activityDate, actorUser.id);
+    }
     const recalculation = await rebuildActivityDayAndAchievements(
       competition, activity.userId, activity.activityDate, actorUser.id);
-    return NextResponse.json({ activity, ...recalculation });
+    return NextResponse.json({ activity, ...recalculation, awardedAchievements: [...recalculation.awardedAchievements, ...winterAwards] });
   } catch (error) {
     return jsonError(error, "admin.activities.patch");
   }
@@ -128,13 +139,14 @@ export async function DELETE(request: Request) {
     if (!Number.isInteger(id) || id <= 0) throw new ApiError(400, "Некорректный ID", "VALIDATION_ERROR");
     const competition = await activeCompetition();
     const actorUser = await registeredUser(actor.id);
-    const [previous] = await db.select().from(activities).where(and(
-      eq(activities.id, id),
-      eq(activities.competitionId, competition.id),
-    )).limit(1);
-    if (!previous) throw new ApiError(404, "Активность не найдена", "ACTIVITY_NOT_FOUND");
-    await db.transaction(async (tx) => {
+    const previous = await db.transaction(async (tx) => {
+      const [previous] = await tx.select().from(activities).where(and(
+        eq(activities.id, id),
+        eq(activities.competitionId, competition.id),
+      )).for("update");
+      if (!previous) throw new ApiError(404, "Активность не найдена", "ACTIVITY_NOT_FOUND");
       await tx.delete(activities).where(eq(activities.id, id));
+      await reconcileWinterAchievements(tx, competition, previous.userId, actorUser.id);
       await tx.insert(auditLogs).values({
         actorTelegramId: actor.id,
         action: "admin.activity.deleted",
@@ -143,6 +155,7 @@ export async function DELETE(request: Request) {
         oldValue: previous,
         comment: typeof body.comment === "string" ? body.comment.slice(0, 500) : null,
       });
+      return previous;
     });
     const recalculation = await rebuildActivityDayAndAchievements(
       competition, previous.userId, previous.activityDate, actorUser.id);

@@ -40,7 +40,8 @@ test("bot start sends welcome, banner, rules and mini app button", async () => {
   ]);
 
   assert.match(source, /command === "\/start"/);
-  assert.match(source, /Добро пожаловать в GOSUP GAMES/);
+  assert.match(source, /const welcomeMessage = \[\s*["'][^"'\n]*Добро пожаловать/);
+  assert.match(source, /sendTelegramMessage\(chatId, welcomeMessage\)/);
   assert.match(source, /sendTelegramPhotoPost\(chatId, \[welcomeBannerDataUrl\], competitionInfo\)/);
   assert.match(source, /Правила конкурса/);
   assert.match(source, /Не важно, что ты делаешь\. Важно — не останавливаться/);

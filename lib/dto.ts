@@ -17,6 +17,16 @@ export type AchievementDto = {
   emoji: string;
   awardedAt?: string | Date;
   source?: string;
+  imageUrl?: string;
+};
+
+export type SeasonalAchievementDto = Omit<AchievementDto, "id"> & {
+  current: number;
+  target: number;
+  progressPercent: number;
+  earned: boolean;
+  season: string;
+  imageUrl: string;
 };
 
 export type ProgressDto = {
@@ -31,6 +41,7 @@ export type ProgressDto = {
   totalDurationMinutes: number;
   achievementCount: number;
   achievements: AchievementDto[];
+  seasonCollection: { season: string; earnedCount: number; achievements: SeasonalAchievementDto[] } | null;
   current: number;
   max: number;
 };
@@ -39,6 +50,7 @@ export type ActivityDto = {
   id: number;
   activityDate: string;
   activityType: string;
+  isOutdoor?: boolean | null;
   customActivityName: string | null;
   durationMinutes: number;
   description: string | null;

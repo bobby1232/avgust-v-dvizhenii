@@ -1,3 +1,7 @@
+import {
+  isDecemberContest, isOutdoorActivity, winterAchievements, winterActivityTypes,
+  winterEnd, winterSeason, winterStart,
+} from "./winter-contest.ts";
 import { shiftCompetitionDate } from "./competition-time.ts";
 
 export type AchievementActivity = {
@@ -78,4 +82,40 @@ export function eligibleActivityAchievementCodes(
     hourCycle: "h23",
   }).format(row.createdAt)) < 8)) codes.add("EARLY_START");
   return [...codes];
+}
+
+type WinterActivity = Pick<AchievementActivity, "activityDate" | "activityType"> & {
+  isOutdoor: boolean | null;
+};
+
+export function winterAchievementProgress(
+  competition: { startDate: string; endDate: string | null },
+  approvedActivities: WinterActivity[],
+  earnedCodes: ReadonlySet<string> = new Set(),
+) {
+  if (!isDecemberContest(competition)) return [];
+  const rows = approvedActivities.filter(({ activityDate }) => activityDate >= winterStart && activityDate <= winterEnd);
+  const types = new Set(rows.map(({ activityType }) => activityType));
+  const activeDates = new Set(rows.map(({ activityDate }) => activityDate));
+  const outdoorDates = new Set(rows
+    .filter(({ activityType, isOutdoor }) => isOutdoorActivity(activityType, isOutdoor))
+    .map(({ activityDate }) => activityDate));
+  const counts = {
+    winter_skier: Number(types.has(winterActivityTypes.skiing)),
+    winter_skater: Number(types.has(winterActivityTypes.skating)),
+    winter_snowman: outdoorDates.size,
+    winter_mountain: Number(types.has(winterActivityTypes.alpineSkiing) || types.has(winterActivityTypes.snowboarding)),
+    winter_new_year: Number(activeDates.has(winterEnd)),
+    winter_king: activeDates.size,
+  };
+  return winterAchievements.map(({ code, name, description, emoji, target, image }) => {
+    const current = Math.min(counts[code], target);
+    return {
+      code, name, description, emoji, target, current,
+      progressPercent: Math.round(current / target * 100),
+      earned: earnedCodes.has(code),
+      season: winterSeason,
+      imageUrl: `/achievements/winter/${image}`,
+    };
+  });
 }

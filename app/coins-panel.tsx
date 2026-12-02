@@ -40,8 +40,10 @@ export default function CoinsPanel(){
   ]);
   setWallet(w.wallet);setTransactions(w.transactions);setProducts(p.products);setChallenges(c.challenges);setFunds(f.funds);
  },[]);
- useEffect(()=>{void refresh().catch(e=>setError(e instanceof Error?e.message:String(e)));
+ useEffect(()=>{
+  const timer = window.setTimeout(() => void refresh().catch(e => setError(e instanceof Error ? e.message : String(e))), 0);
   void request<{participants:Participant[]}>("/api/coins/participants").then(r=>setParticipants(r.participants)).catch(()=>{});
+  return () => window.clearTimeout(timer);
  },[refresh]);
  async function action(path:string,body:object,success="Готово"){
   setBusy(true);setError("");setNotice("");

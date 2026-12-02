@@ -10,6 +10,7 @@ import {
 } from "@/db/schema";
 import { ApiError } from "./api";
 import { getCompetitionDate } from "./competition-time";
+import { winterAchievementProgress } from "./achievement-rules";
 import { calculateProgress } from "./progress-service";
 
 export async function activeCompetition() {
@@ -52,6 +53,8 @@ export async function userStats(userId: number, competitionId: number) {
     )).orderBy(asc(activityDays.activityDate)),
     db.select({
       activityType: activities.activityType,
+      activityDate: activities.activityDate,
+      isOutdoor: activities.isOutdoor,
       customActivityName: activities.customActivityName,
       durationMinutes: activities.durationMinutes,
     }).from(activities).where(and(
@@ -76,6 +79,15 @@ export async function userStats(userId: number, competitionId: number) {
     )).orderBy(desc(userAchievements.awardedAt)),
   ]);
   const progress = calculateProgress(days.map((row) => row.date), competition);
+  const winterItems = winterAchievementProgress(
+    competition, approvedActivities, new Set(achievements.map(({ code }) => code)),
+  );
+  const winterByCode = new Map<string, (typeof winterItems)[number]>(winterItems.map((item) => [item.code, item]));
+  const seasonCollection = winterItems.length ? {
+    season: winterItems[0].season,
+    earnedCount: winterItems.filter(({ earned }) => earned).length,
+    achievements: winterItems,
+  } : null;
   const totalDurationMinutes = approvedActivities.reduce((sum, row) => sum + row.durationMinutes, 0);
   return {
     ...progress,
@@ -84,7 +96,11 @@ export async function userStats(userId: number, competitionId: number) {
     favoriteActivity: favoriteActivity(approvedActivities),
     totalDurationMinutes,
     achievementCount: achievements.length,
-    achievements,
+    achievements: achievements.map((item) => {
+      const seasonal = winterByCode.get(item.code);
+      return seasonal ? { ...item, ...seasonal } : item;
+    }),
+    seasonCollection,
   };
 }
 

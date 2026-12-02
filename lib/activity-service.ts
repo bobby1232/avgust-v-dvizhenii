@@ -20,6 +20,7 @@ import {
   awardActivityAchievements,
   awardStreakAchievements,
   revokeUnearnedAutomaticAchievements,
+  reconcileWinterAchievements,
 } from "./achievement-service";
 
 type User = typeof users.$inferSelect;
@@ -35,6 +36,7 @@ const ACTIVITY_CREATION_COOLDOWN_MS = ACTIVITY_CREATION_COOLDOWN_MINUTES * 60 * 
 type ActivityInput = {
   activityType: string;
   customActivityName?: string;
+  isOutdoor?: boolean;
   durationMinutes: number;
   description?: string;
   evidencePhotos: string[];
@@ -89,7 +91,7 @@ export async function createParticipantActivity(
   }
   await assertActiveActivityType(input.activityType);
 
-  const [[{ value: dailyCount }], created] = await db.transaction(async (tx) => {
+  const [[{ value: dailyCount }], created, winterAwards] = await db.transaction(async (tx) => {
     const [latestActivity] = await tx.select({ createdAt: activities.createdAt }).from(activities).where(and(
       eq(activities.competitionId, competition.id),
       eq(activities.userId, user.id),
@@ -109,6 +111,7 @@ export async function createParticipantActivity(
       userId: user.id,
       activityDate,
       activityType: input.activityType,
+      isOutdoor: input.isOutdoor,
       customActivityName: input.customActivityName || null,
       durationMinutes: input.durationMinutes,
       description: input.description || null,
@@ -132,7 +135,8 @@ export async function createParticipantActivity(
       entityId: String(activity.id),
       newValue: { activityDate, activityType: input.activityType, durationMinutes: input.durationMinutes, evidencePhotoCount: input.evidencePhotos.length },
     });
-    return [counts, activity] as const;
+    const winterAwards = await reconcileWinterAchievements(tx, competition, user.id);
+    return [counts, activity, winterAwards] as const;
   });
 
   const dates = await db.select({ date: activityDays.activityDate }).from(activityDays).where(and(
@@ -152,7 +156,7 @@ export async function createParticipantActivity(
   return {
     activity: created,
     progress,
-    awardedAchievements: [...awardedAchievements, ...activityAchievements],
+    awardedAchievements: [...awardedAchievements, ...activityAchievements, ...winterAwards],
     dailyCount: dailyCount + 1,
   };
 }
