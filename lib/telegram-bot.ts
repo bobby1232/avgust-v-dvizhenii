@@ -6,7 +6,7 @@ type TelegramResponse<T> = { ok: boolean; result?: T; description?: string; para
 } };
 
 export class TelegramApiError extends Error {
-  constructor(message: string, public readonly retryAfter?: number) { super(message); }
+  constructor(message: string, public readonly retryAfter?: number, public readonly status?: number) { super(message); }
 }
 
 function migratedChatId<T>(result: TelegramResponse<T>): string | undefined {
@@ -34,6 +34,7 @@ export async function telegramRequest<T>(
   const request = async (requestBody: Record<string, unknown>) => {
     const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
       method: "POST",
+      signal: AbortSignal.timeout(15000),
       headers: { "content-type": "application/json" },
       body: JSON.stringify(requestBody),
     });
@@ -45,7 +46,7 @@ export async function telegramRequest<T>(
     ({ response, result } = await request({ ...body, chat_id: newChatId }));
   }
   if (!response.ok || !result.ok || result.result === undefined) {
-    throw new TelegramApiError(result.description || `Telegram API ${response.status}`, result.parameters?.retry_after);
+    throw new TelegramApiError(result.description || `Telegram API ${response.status}`, result.parameters?.retry_after, response.status);
   }
   return result.result;
 }
@@ -70,6 +71,7 @@ async function telegramMultipartRequest<T>(
     if (threadId) form.set("message_thread_id", String(threadId));
     const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
       method: "POST",
+      signal: AbortSignal.timeout(15000),
       body: form,
     });
     return { response, result: await response.json() as TelegramResponse<T> };
@@ -78,7 +80,7 @@ async function telegramMultipartRequest<T>(
   const newChatId = migratedChatId(result);
   if (newChatId) ({ response, result } = await request(newChatId));
   if (!response.ok || !result.ok || result.result === undefined) {
-    throw new TelegramApiError(result.description || `Telegram API ${response.status}`, result.parameters?.retry_after);
+    throw new TelegramApiError(result.description || `Telegram API ${response.status}`, result.parameters?.retry_after, response.status);
   }
   return result.result;
 }
