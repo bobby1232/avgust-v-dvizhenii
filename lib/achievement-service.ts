@@ -270,11 +270,13 @@ export async function reconcileWinterAchievements(
       ? await tx.insert(userAchievements).values(identity).onConflictDoUpdate({
         target: [userAchievements.competitionId, userAchievements.userId, userAchievements.achievementId],
         set: {
-          awardedAt: new Date(), awardedBy: null, revokedAt: null, revokedBy: null,
+          // Keep the event version distinct even when two awards fall in the same millisecond.
+          awardedAt: sql`greatest(clock_timestamp(), date_trunc('milliseconds', ${userAchievements.awardedAt}) + interval '1 millisecond')`,
+          awardedBy: null, revokedAt: null, revokedBy: null,
           revocationSource: null, comment: null,
         },
         setWhere: eq(userAchievements.revocationSource, "automatic_recalculation"),
-      }).returning({ id: userAchievements.id })
+      }).returning({ id: userAchievements.id, awardedAt: userAchievements.awardedAt })
       : await tx.update(userAchievements).set({
         revokedAt: new Date(), revokedBy: revokedBy ?? null, revocationSource: "automatic_recalculation",
       }).where(and(
@@ -283,7 +285,7 @@ export async function reconcileWinterAchievements(
         eq(userAchievements.achievementId, definition.id),
         eq(userAchievements.source, "automatic"),
         isNull(userAchievements.revokedAt),
-      )).returning({ id: userAchievements.id });
+      )).returning({ id: userAchievements.id, awardedAt: userAchievements.awardedAt });
 
     if (!changed) continue;
     await tx.insert(auditLogs).values({
@@ -292,7 +294,14 @@ export async function reconcileWinterAchievements(
       entityId: String(changed.id),
       payload: { competitionId, userId, achievementCode: definition.code, source: "automatic" },
     });
-    if (eligible) awarded.push({ ...publicAchievement(definition), imageUrl: winterAchievementImage(definition.code) });
+    if (eligible) {
+      await enqueueAchievementEvent(tx, {
+        ...identity,
+        id: changed.id,
+        eventVersion: changed.awardedAt.toISOString(),
+      });
+      awarded.push({ ...publicAchievement(definition), imageUrl: winterAchievementImage(definition.code) });
+    }
   }
   return awarded;
 }

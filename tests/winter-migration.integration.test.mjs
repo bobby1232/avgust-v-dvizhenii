@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { sql } from "drizzle-orm";
 import pg from "pg";
-import { tsImport } from "tsx/esm/api";
+import { register } from "tsx/esm/api";
 
 const databaseUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 
@@ -15,6 +15,7 @@ test("December migration preserves November, backfills existing activity and rep
   const schema = `winter_test_${process.pid}`;
   const previousUrl = process.env.DATABASE_URL;
   let pool;
+  const loader = register({ namespace: "winter-migration-integration" });
   try {
     await client.query(`CREATE SCHEMA "${schema}"`);
     await client.query(`SET search_path TO "${schema}"`);
@@ -98,12 +99,44 @@ test("December migration preserves November, backfills existing activity and rep
     assert.equal((await client.query("SELECT count(*)::int AS n FROM user_achievements WHERE competition_id = $1", [dec.id])).rows[0].n, 6);
     assert.equal((await client.query("SELECT count(*)::int AS n FROM audit_logs WHERE action = 'achievement.awarded'")).rows[0].n, 6);
 
+    const outboxBackfill = await readFile("scripts/backfill-december-achievement-events.sql", "utf8");
+    const awardId = async (code) => (await client.query(`
+      SELECT ua.id FROM user_achievements ua JOIN achievement_definitions d ON d.id = ua.achievement_id
+      WHERE ua.competition_id = $1 AND d.code = $2
+    `, [dec.id, code])).rows[0].id;
+    const insertEvent = async (code, status, version, telegramMessageId = null) => {
+      const id = await awardId(code);
+      await client.query(`
+        INSERT INTO group_feed_events (competition_id, event_type, entity_type, entity_id, dedupe_key,
+          payload, status, telegram_message_id)
+        VALUES ($1, 'achievement', 'user_achievement', $2, $3, jsonb_build_object('eventVersion', $4::text), $5, $6)
+      `, [dec.id, id, `fixture:${id}:${version}`, version, status, telegramMessageId]);
+    };
+    await insertEvent("winter_skater", "sent", null, 123);
+    await insertEvent("winter_mountain", "failed", "2026-12-01T00:00:00.000Z", 124);
+    await insertEvent("winter_snowman", "pending", null);
+    await client.query(`
+      INSERT INTO audit_logs (action, payload)
+      VALUES ('GROUP_ACHIEVEMENT_SENT', jsonb_build_object('competitionId', $1::int, 'entityIds', jsonb_build_array($2::text)))
+    `, [dec.id, await awardId("winter_new_year")]);
+    const kingId = await awardId("winter_king");
+    await client.query("UPDATE user_achievements SET revoked_at = now() WHERE id = $1", [kingId]);
+    const beforeBackfill = (await history()).rows;
+    assert.equal((await client.query(outboxBackfill)).rows[0].events_inserted, 1);
+    assert.equal((await client.query(outboxBackfill)).rows[0].events_inserted, 0);
+    assert.deepEqual((await history()).rows, beforeBackfill);
+    assert.equal((await client.query(`
+      SELECT count(*)::int AS events FROM group_feed_events WHERE entity_id = $1 AND dedupe_key LIKE 'achievement:%'
+    `, [await awardId("winter_skier")])).rows[0].events, 1);
+    await client.query("UPDATE user_achievements SET revoked_at = null WHERE id = $1", [kingId]);
+    await insertEvent("winter_king", "pending", "2026-12-01T00:00:00.000Z");
+
     const scopedUrl = new URL(databaseUrl);
     scopedUrl.searchParams.set("options", `-csearch_path=${schema}`);
     process.env.DATABASE_URL = scopedUrl.toString();
-    const { db, getPool } = await tsImport("../db/client.ts", import.meta.url);
-    const { reconcileWinterAchievements } = await tsImport("../lib/achievement-service.ts", import.meta.url);
-    const { userStats } = await tsImport("../lib/data.ts", import.meta.url);
+    const { db, getPool } = await loader.import("../db/client.ts", import.meta.url);
+    const { reconcileWinterAchievements } = await loader.import("../lib/achievement-service.ts", import.meta.url);
+    const { userStats } = await loader.import("../lib/data.ts", import.meta.url);
     pool = getPool();
     const competition = { id: dec.id, startDate: dec.start_date, endDate: dec.end_date };
     const reconcile = () => db.transaction((tx) => reconcileWinterAchievements(tx, competition, 1));
@@ -127,6 +160,52 @@ test("December migration preserves November, backfills existing activity and rep
     });
     assert.deepEqual(reawarded.map(({ code }) => code).sort(), ["winter_king", "winter_new_year"]);
     assert.deepEqual(await reconcile(), []);
+    const { rows: latestEvents } = await client.query(`
+      SELECT d.code, e.payload->>'eventVersion' AS version, e.dedupe_key, ua.id, ua.awarded_at
+      FROM group_feed_events e JOIN user_achievements ua ON ua.id = e.entity_id
+      JOIN achievement_definitions d ON d.id = ua.achievement_id
+      WHERE e.dedupe_key LIKE 'achievement:%' AND d.code IN ('winter_king','winter_new_year')
+      ORDER BY d.code
+    `);
+    assert.equal(latestEvents.length, 2);
+    for (const event of latestEvents) {
+      assert.equal(event.version, event.awarded_at.toISOString());
+      assert.equal(event.dedupe_key, `achievement:${event.id}:awarded:${event.version}`);
+    }
+    await client.query(`
+      UPDATE contest_settings SET report_chat_id = -12345, leaderboard_announcements_enabled = false,
+        daily_summary_enabled = false WHERE competition_id = $1
+    `, [dec.id]);
+    const { processGroupFeed } = await loader.import("../lib/group-feed-service.ts", import.meta.url);
+    const messages = [];
+    const originalFetch = globalThis.fetch;
+    const previousToken = process.env.TELEGRAM_BOT_TOKEN;
+    process.env.TELEGRAM_BOT_TOKEN = "test-token";
+    globalThis.fetch = async (url, init) => {
+      assert.ok(url.endsWith("/sendPhoto"), "winter achievements require photo delivery");
+      const photo = init.body.get("photo");
+      assert.equal(photo.type, "image/jpeg");
+      assert.ok(photo.size > 0);
+      messages.push(String(init.body.get("caption")));
+      return Response.json({ ok: true, result: { message_id: 500 + messages.length } });
+    };
+    try {
+      const now = new Date("2026-12-31T12:00:00Z");
+      const first = await processGroupFeed(now);
+      assert.equal(first.achievementsPublished, 4);
+      assert.equal(first.skipped, 1);
+      assert.equal((await processGroupFeed(now)).achievementsPublished, 0);
+      assert.equal(messages.length, 4);
+      for (const caption of messages) {
+        assert.match(caption, /Fixture/);
+        assert.match(caption, /Поздравим/);
+      }
+      assert.ok(messages.some((caption) => caption.includes("Покоритель лыжни") && caption.includes("Тренировка на беговых лыжах")));
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (previousToken === undefined) delete process.env.TELEGRAM_BOT_TOKEN;
+      else process.env.TELEGRAM_BOT_TOKEN = previousToken;
+    }
     await db.transaction(async (tx) => {
       await tx.execute(sql`UPDATE activities SET status = 'rejected'
         WHERE competition_id = ${dec.id} AND user_id = 1 AND activity_type = 'Беговые лыжи'`);
@@ -141,5 +220,6 @@ test("December migration preserves November, backfills existing activity and rep
     await client.query("SET search_path TO public");
     await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
     await client.end();
+    await loader.unregister();
   }
 });
