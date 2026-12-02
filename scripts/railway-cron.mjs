@@ -15,6 +15,12 @@ for (const path of jobs) {
     const body = await response.text();
     console.log(JSON.stringify({ job: path, status: response.status, result: body.slice(0, 2000) }));
     if (!response.ok) failed = true;
+    else {
+      try { const report=JSON.parse(body);
+        if(Number(report.failed||0)>0 || Number(report.bonus?.failed||0)>0)
+          console.warn(JSON.stringify({job:path,deliveryFailures:report.failed||0,bonusFailures:report.bonus?.failed||0}));
+      } catch { console.warn(JSON.stringify({job:path,warning:"Non-JSON response"})); }
+    }
   } catch (error) { failed = true; console.error(path, String(error)); }
 }
 if (failed) process.exitCode = 1;
