@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { welcomeBannerDataUrl } from "../lib/assets/welcome-banner.ts";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -34,22 +35,27 @@ test("group feed uses textual bot navigation without inline buttons", async () =
 });
 
 test("bot start sends welcome, banner, rules and mini app button", async () => {
-  const [source, banner] = await Promise.all([
+  const [source, banner, expectedImage] = await Promise.all([
     read("app/api/bot/webhook/route.ts"),
-    read("lib/assets/welcome-banner.ts"),
+    welcomeBannerDataUrl(),
+    readFile(new URL("../public/bot/december-2026-welcome.jpg", import.meta.url)),
   ]);
 
   assert.match(source, /command === "\/start"/);
   assert.match(source, /const welcomeMessage = \[\s*["'][^"'\n]*Добро пожаловать/);
   assert.match(source, /sendTelegramMessage\(chatId, welcomeMessage\)/);
-  assert.match(source, /sendTelegramPhotoPost\(chatId, \[welcomeBannerDataUrl\], competitionInfo\)/);
+  assert.match(source, /sendTelegramPhotoPost\(chatId, \[await welcomeBannerDataUrl\(\)\], competitionInfo\)/);
   assert.match(source, /Правила конкурса/);
   assert.match(source, /Не важно, что ты делаешь\. Важно — не останавливаться/);
   assert.match(source, /buttonText: "Запустить мини-приложение"/);
   assert.match(source, /buttonUrl: appUrl\(\)/);
   assert.match(source, /\[bot\.start\.banner\]/);
-  assert.match(banner, /data:image\/jpeg;base64/);
-  for (const part of [0, 1, 2, 3]) assert.match(banner, new RegExp(`part${part}`));
+  assert.match(source, /Добро пожаловать в «Декабрь в движении»/);
+  assert.match(source, /с 1 по 31 декабря 2026 года/);
+  assert.match(source, /20 активных дней за декабрь/);
+  assert.doesNotMatch(source, /ноябр/iu);
+  assert.equal(banner, `data:image/jpeg;base64,${expectedImage.toString("base64")}`);
+  assert.equal(expectedImage.readUInt16BE(0), 0xffd8);
 });
 
 test("processor uses leases, skip locked, retry ceiling, escaping and message splitting", async () => {
