@@ -9,6 +9,7 @@ export const authSchema = z.object({ initData: z.string().max(10_000).default(""
 export const registerSchema = z.object({ displayName: trimmed(120), department: z.string().trim().max(120).optional().default("") });
 export const activitySchema = z.object({
   activityType: trimmed(120),
+  isOutdoor: z.boolean().optional(),
   customActivityName: z.string().trim().max(120).optional().default(""),
   durationMinutes: z.number().int().min(20, "Для зачёта активность должна продолжаться не менее 20 минут.").max(1440),
   description: z.string().trim().max(300).optional().default(""),
@@ -22,6 +23,7 @@ export const adminActivitySchema = z.object({
   userId: z.number().int().positive(),
   activityDate: z.iso.date(),
   activityType: trimmed(120),
+  isOutdoor: z.boolean().optional(),
   customActivityName: z.string().trim().max(120).optional().default(""),
   durationMinutes: z.number().int().min(20).max(1440),
   description: z.string().trim().max(300).optional().default(""),

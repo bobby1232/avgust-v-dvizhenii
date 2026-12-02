@@ -5,6 +5,7 @@ import { db } from "@/db/client";
 import { achievementDefinitions, auditLogs, userAchievements, users } from "@/db/schema";
 import { ApiError, jsonError, requireAdmin, zodDetails } from "@/lib/api";
 import { activeCompetition, registeredUser } from "@/lib/data";
+import { isDecemberContest, winterAchievementImage } from "@/lib/winter-contest";
 import { enqueueAchievementEvent } from "@/lib/group-feed-outbox";
 
 const changeSchema = z.object({
@@ -33,7 +34,11 @@ export async function GET() {
         .where(eq(userAchievements.competitionId, competition.id))
         .orderBy(desc(userAchievements.awardedAt)),
     ]);
-    return NextResponse.json({ definitions, awards });
+    return NextResponse.json({
+      definitions: definitions.filter(({ code }) => !winterAchievementImage(code) || isDecemberContest(competition))
+        .map((definition) => ({ ...definition, imageUrl: winterAchievementImage(definition.code) })),
+      awards,
+    });
   } catch (error) {
     return jsonError(error, "admin.achievements.get");
   }
@@ -51,6 +56,9 @@ export async function POST(request: Request) {
     const [definition] = await db.select().from(achievementDefinitions)
       .where(eq(achievementDefinitions.id, parsed.data.achievementId)).limit(1);
     if (!definition) throw new ApiError(404, "Достижение не найдено", "ACHIEVEMENT_NOT_FOUND");
+    if (winterAchievementImage(definition.code)) {
+      throw new ApiError(409, "Сезонные достижения пересчитываются по зачтённым активностям", "SEASONAL_ACHIEVEMENT");
+    }
     const [existing] = await db.select().from(userAchievements).where(and(
       eq(userAchievements.competitionId, competition.id),
       eq(userAchievements.userId, parsed.data.userId),

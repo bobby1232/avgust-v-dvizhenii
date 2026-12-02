@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   achievementDefinitions,
@@ -10,7 +10,9 @@ import {
 import {
   automaticActivityAchievementCodes,
   eligibleActivityAchievementCodes,
+  winterAchievementProgress,
 } from "./achievement-rules";
+import { isDecemberContest, winterAchievementImage } from "./winter-contest";
 import { enqueueAchievementEvent } from "./group-feed-outbox";
 
 export type AwardedAchievement = {
@@ -19,6 +21,7 @@ export type AwardedAchievement = {
   name: string;
   description: string;
   emoji: string;
+  imageUrl?: string;
 };
 
 type AchievementDefinition = typeof achievementDefinitions.$inferSelect;
@@ -224,4 +227,72 @@ export async function revokeUnearnedAutomaticAchievements(
       },
     })));
   });
+}
+
+type ActivityTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export async function reconcileWinterAchievements(
+  tx: ActivityTransaction,
+  competition: { id: number; startDate: string; endDate: string | null },
+  userId: number,
+  revokedBy?: number,
+): Promise<AwardedAchievement[]> {
+  if (!isDecemberContest(competition)) return [];
+  const competitionId = competition.id;
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`winter-achievements:${competitionId}:${userId}`}, 0))`);
+
+  const rows = await tx.select({
+    activityDate: activities.activityDate,
+    activityType: activities.activityType,
+    isOutdoor: activities.isOutdoor,
+  }).from(activities).where(and(
+    eq(activities.competitionId, competitionId),
+    eq(activities.userId, userId),
+    eq(activities.status, "approved"),
+  ));
+  const progress = winterAchievementProgress(competition, rows);
+  const definitions = await tx.select().from(achievementDefinitions).where(and(
+    inArray(achievementDefinitions.code, progress.map((item) => item.code)),
+    eq(achievementDefinitions.isAutomatic, true),
+    eq(achievementDefinitions.isActive, true),
+  ));
+  const eligibleCodes = new Set<string>(progress
+    .filter((item) => item.current === item.target)
+    .map((item) => item.code));
+
+  const awarded: AwardedAchievement[] = [];
+  for (const definition of definitions) {
+    const eligible = eligibleCodes.has(definition.code);
+    const identity = {
+      competitionId, userId, achievementId: definition.id, source: "automatic",
+    };
+    const [changed] = eligible
+      ? await tx.insert(userAchievements).values(identity).onConflictDoUpdate({
+        target: [userAchievements.competitionId, userAchievements.userId, userAchievements.achievementId],
+        set: {
+          awardedAt: new Date(), awardedBy: null, revokedAt: null, revokedBy: null,
+          revocationSource: null, comment: null,
+        },
+        setWhere: eq(userAchievements.revocationSource, "automatic_recalculation"),
+      }).returning({ id: userAchievements.id })
+      : await tx.update(userAchievements).set({
+        revokedAt: new Date(), revokedBy: revokedBy ?? null, revocationSource: "automatic_recalculation",
+      }).where(and(
+        eq(userAchievements.competitionId, competitionId),
+        eq(userAchievements.userId, userId),
+        eq(userAchievements.achievementId, definition.id),
+        eq(userAchievements.source, "automatic"),
+        isNull(userAchievements.revokedAt),
+      )).returning({ id: userAchievements.id });
+
+    if (!changed) continue;
+    await tx.insert(auditLogs).values({
+      action: eligible ? "achievement.awarded" : "achievement.revoked",
+      entityType: "user_achievement",
+      entityId: String(changed.id),
+      payload: { competitionId, userId, achievementCode: definition.code, source: "automatic" },
+    });
+    if (eligible) awarded.push({ ...publicAchievement(definition), imageUrl: winterAchievementImage(definition.code) });
+  }
+  return awarded;
 }

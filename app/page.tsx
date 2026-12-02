@@ -1,5 +1,6 @@
 "use client";
 import CoinsPanel from "./coins-panel";
+import { isDecemberContest, isOutdoorActivity } from "@/lib/winter-contest";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -150,6 +151,20 @@ function prepareActivityPhoto(file: File): Promise<string> {
 
 type ContestChoice = CompetitionDto & {phase:"before"|"active"|"after"};
 type ArchiveResults = {totalActiveDays:number;participants:{id:number;displayName:string;activeDays:number}[];winners:{drawId:number;position:number;drawnAt:string;displayName:string}[]};
+
+function ContestSnow() {
+  return <div className="contest-snow" aria-hidden="true">
+    {Array.from({ length: 32 }, (_, index) => (
+      <span key={index} style={{
+        left: `${(index * 37 + 3) % 97}%`,
+        top: `${index % 2 === 0 ? (index * 53 + 7) % 92 : -5}%`,
+        animationDelay: `${(index % 7) * 140}ms`,
+        animationDuration: `${3900 + (index % 5) * 500}ms`,
+      }}>{index % 3 === 0 ? "❄" : "•"}</span>
+    ))}
+  </div>;
+}
+
 export default function Home() {
   const [contests,setContests]=useState<ContestChoice[]>([]);
   const [selectedContest,setSelectedContest]=useState<number|null>(null);
@@ -166,6 +181,7 @@ export default function Home() {
   const [me, setMe] = useState<Me | null>(null);
   const [progress, setProgress] = useState<ProgressDto | null>(null);
   const [activities, setActivities] = useState<ActivityDto[]>([]);
+  const [outdoorChoice, setOutdoorChoice] = useState<boolean | undefined>();
   const [activityTypes, setActivityTypes] = useState<string[]>(fallbackActivityTypes);
   const [community, setCommunity] = useState<Community>(emptyCommunity);
   const [adminStats, setAdminStats] = useState<AdminStats | null>(null);
@@ -278,7 +294,7 @@ export default function Home() {
       setDailySummaryEnabled(settings.dailySummaryEnabled);
       setDailySummaryTime(settings.dailySummaryTime.slice(0, 5));
     } else if (settingsResult.status === "rejected") logBackgroundFailure("admin-settings", settingsResult.reason);
-  }, []);
+  }, [setActivityType]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -307,7 +323,7 @@ export default function Home() {
       setError(caught instanceof Error ? caught.message : "Не удалось загрузить приложение");
       setLoading(false);
     }
-  }, [loadRegisteredData]);
+  }, [loadRegisteredData, setName]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
@@ -315,7 +331,8 @@ export default function Home() {
   }, [load]);
 
   useEffect(() => {
-    setAvatarPhoto(window.localStorage.getItem(avatarStorageKey) || "");
+    const timer = window.setTimeout(() => setAvatarPhoto(window.localStorage.getItem(avatarStorageKey) || ""), 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   async function selectAvatar(event: React.ChangeEvent<HTMLInputElement>) {
@@ -371,6 +388,7 @@ export default function Home() {
         method: "POST",
         body: JSON.stringify({
           activityType,
+          isOutdoor: isDecemberContest(me?.competition) ? isOutdoorActivity(activityType, outdoorChoice) : undefined,
           customActivityName,
           durationMinutes: Number(durationMinutes),
           description,
@@ -379,6 +397,7 @@ export default function Home() {
       });
       setShowCheckin(false);
       setCustomActivityName("");
+      setOutdoorChoice(undefined);
       setDurationMinutes("20");
       setDescription("");
       setEvidencePhotos([]);
@@ -600,8 +619,18 @@ export default function Home() {
   if (error) return <main className="app-shell"><section className="phone"><div className="page-heading"><p>Не удалось открыть приложение</p><h1>{error}</h1><button className="primary" onClick={() => void load()}>Повторить</button></div></section></main>;
 
   const novemberTheme=contests.some(c=>c.isActive&&/ноябр|november/i.test(c.name));
+  const viewedContest = selectedContest === me?.competition.id
+    ? me?.competition
+    : contests.find((contest) => contest.id === selectedContest);
+  const decemberOpen = !walletOpen && isDecemberContest(viewedContest);
+  const decemberHome = isDecemberContest(me?.competition);
+  const seasonCollection = stats?.seasonCollection;
+  const ordinaryAchievements = stats?.achievements?.filter(({ code }) =>
+    !seasonCollection?.achievements.some((item) => item.code === code));
+  const manualDefinitions = achievementAdmin?.definitions.filter(({ imageUrl }) => !imageUrl);
   return <main className="app-shell">
-    <section className="phone">
+    {decemberOpen && <ContestSnow key={selectedContest}/>}
+    <section className={decemberOpen ? "phone winter-skin" : "phone"}>
       <header className="topbar">
         <button className="brand" onClick={() => setTab("today")}><span className="brand-mark">G</span><span>GOSUP GAMES<br/><b>ДВИЖЕНИЕ КАЖДЫЙ ДЕНЬ</b></span></button>
         <button className="avatar" onClick={() => setShowAvatarEditor(true)} aria-label="Изменить фотографию профиля">
@@ -618,7 +647,22 @@ export default function Home() {
       {!walletOpen&&<>
       {selectedContest===null&&<div className={`gosup-home${novemberTheme?" november-skin":""}`}>
         <div className="gh-welcome"><span>{novemberTheme?"🍂 Твой ноябрь начинается здесь":"С возвращением!"}</span><h1>Привет, {user?.displayName.split(" ")[0] ?? "участник"} <span aria-hidden="true">👋</span></h1>{novemberTheme&&<p className="gh-autumn-caption">Двигайся в своём ритме</p>}</div>
-        {me?.competition&&<section className="section" style={{margin:"16px 0 22px",padding:"20px",borderRadius:24,background:"#fff9ef",border:"1px solid #e5d5bc"}}><span style={{fontSize:13,color:"#94663f",fontWeight:700}}>🍁 ТЕКУЩИЙ КОНКУРС</span><h2 style={{margin:"10px 0 6px",color:"#2e4839"}}>{me.competition.name}</h2><p style={{margin:"0 0 16px",color:"#6b7167"}}>{days} активных дней · {streak} дней подряд</p><button className="primary" onClick={()=>{setSelectedContest(me.competition.id);setTab("today");if(canCheckin&&me.registered)setShowCheckin(true)}}>{canCheckin&&me.registered?"＋ Добавить активность":"Перейти в конкурс →"}</button><button className="text-button" onClick={()=>{setSelectedContest(me.competition.id);setTab("today")}}>Посмотреть конкурс и прогресс →</button></section>}
+        {me?.competition && (
+          <section className={decemberHome ? "section current-contest current-contest-winter" : "section current-contest"}>
+            <span>{decemberHome ? "❄" : "🍁"} ТЕКУЩИЙ КОНКУРС</span>
+            <h2>{me.competition.name}</h2>
+            <p>{days} активных дней · {streak} дней подряд</p>
+            <button className="primary" onClick={() => {
+              setSelectedContest(me.competition.id);
+              setTab("today");
+              if (canCheckin && me.registered) setShowCheckin(true);
+            }}>{canCheckin && me.registered ? "＋ Добавить активность" : "Перейти в конкурс →"}</button>
+            <button className="text-button" onClick={() => {
+              setSelectedContest(me.competition.id);
+              setTab("today");
+            }}>Посмотреть конкурс и прогресс →</button>
+          </section>
+        )}
         <section className="gh-wallet" aria-label="GOSUP Coins" style={{padding:"18px 20px",marginBottom:20}}>
           <button className="gh-wallet-top" onClick={()=>setWalletOpen(true)}><span className="gh-wallet-label"><span className="gh-wallet-symbol">◈</span> Мой кошелёк</span><span className="gh-wallet-chevron">↗</span></button>
           <button className="gh-wallet-balance" onClick={()=>setWalletOpen(true)}><strong>{homeBalance===null?"—":new Intl.NumberFormat("ru-RU").format(homeBalance)} <em>G</em></strong><small>GOSUP Coins · Игровой баланс</small></button>
@@ -626,7 +670,7 @@ export default function Home() {
         </section>
         <div className="gh-section-heading"><h2>Мои активности</h2><span>{novemberTheme?"Ноябрьский сезон":"Все конкурсы"}</span></div>
         <div className="gh-competitions">
-          {contests.filter(c=>c.isActive).map(c=><article className="gh-competition" key={c.id}><button className="gh-competition-main" disabled={archiveLoading} onClick={()=>void selectContest(c.id)}><span className="gh-competition-icon active">{/ноябр|november/i.test(c.name)?"🍁":"↗"}</span><span className="gh-competition-copy"><strong>{c.name}</strong><small>{c.phase==="before"?`Старт ${c.startDate.split("-").reverse().join(".")}`:"Активный сезон · Участвовать"}</small></span><span className="gh-arrow">›</span></button><button className="gh-competition-cta" onClick={()=>void selectContest(c.id)} disabled={archiveLoading}>Открыть конкурс <span>→</span></button></article>)}
+          {contests.filter(c=>c.isActive).map(c=><article className="gh-competition" key={c.id}><button className="gh-competition-main" disabled={archiveLoading} onClick={()=>void selectContest(c.id)}><span className="gh-competition-icon active">{isDecemberContest(c) ? "❄" : /ноябр|november/i.test(c.name) ? "🍁" : "↗"}</span><span className="gh-competition-copy"><strong>{c.name}</strong><small>{c.phase==="before"?`Старт ${c.startDate.split("-").reverse().join(".")}`:"Активный сезон · Участвовать"}</small></span><span className="gh-arrow">›</span></button><button className="gh-competition-cta" onClick={()=>void selectContest(c.id)} disabled={archiveLoading}>Открыть конкурс <span>→</span></button></article>)}
           {contests.filter(c=>!c.isActive).map(c=><button key={c.id} className="gh-competition gh-archived" disabled={archiveLoading} onClick={()=>void selectContest(c.id)}><span className="gh-competition-icon archived">🏆</span><span className="gh-competition-copy"><strong>{c.name}</strong><small>Завершён · Результаты</small></span><span className="gh-arrow">›</span></button>)}
           {!contests.length&&<p className="gh-empty">Конкурсы пока не опубликованы.</p>}
         </div>
@@ -655,12 +699,33 @@ export default function Home() {
           <article><span>Достижения</span><b>{stats?.achievementCount ?? 0}</b></article>
           <article><span>Всего тренировок</span><b>{stats?.totalDurationMinutes ?? 0}<i>мин</i></b></article>
         </div></section>
-        <section className="section"><div className="section-title"><h3>Достижения</h3></div><div className="badge-list">{stats?.achievements?.length ? stats.achievements.map((achievement) => <article key={achievement.id}><span className="achievement-card-thumb"><img src={achievementCardSrc(achievement.code)} alt={`Карточка достижения «${achievement.name}»`} loading="lazy" onError={(event) => { event.currentTarget.hidden = true; }}/><i aria-hidden="true">{achievement.emoji}</i></span><div><b>{achievement.name}</b><small>{achievement.description}</small></div></article>) : <p>Пока нет достижений</p>}</div></section>
+        {seasonCollection && <section className="section">
+          <div className="section-title"><h3>Зимняя коллекция</h3>
+            <span>{seasonCollection.earnedCount}/{seasonCollection.achievements.length} получено</span>
+          </div>
+          <div className="badge-list">{seasonCollection.achievements.map((achievement) => (
+            <article key={achievement.code}>
+              <span className="achievement-card-thumb">
+                <img src={achievement.imageUrl} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true; }}/>
+                <i aria-hidden="true">{achievement.emoji}</i>
+              </span>
+              <div className="season-achievement">
+                <b>{achievement.name}</b>
+                <small>{achievement.description}</small>
+                <progress value={achievement.current} max={achievement.target} aria-label={achievement.name}/>
+                <small>{achievement.current}/{achievement.target} · {achievement.progressPercent}%
+                  {achievement.earned ? " · Получено" : ""}
+                </small>
+              </div>
+            </article>
+          ))}</div>
+        </section>}
+        <section className="section"><div className="section-title"><h3>Достижения</h3></div><div className="badge-list">{ordinaryAchievements?.length ? ordinaryAchievements.map((achievement) => <article key={achievement.id}><span className="achievement-card-thumb"><img src={achievementCardSrc(achievement.code)} alt={`Карточка достижения «${achievement.name}»`} loading="lazy" onError={(event) => { event.currentTarget.hidden = true; }}/><i aria-hidden="true">{achievement.emoji}</i></span><div><b>{achievement.name}</b><small>{achievement.description}</small></div></article>) : <p>Пока нет достижений</p>}</div></section>
         <section className="section"><div className="section-title"><h3>История активностей</h3><span>Любимая: {stats?.favoriteActivity ?? "—"}</span></div><div className="activity-list">{activities.map((item) => <article key={item.id}><span className={`status-dot ${item.status}`}>●</span><div><b>{item.activityType}{item.customActivityName ? ` — ${item.customActivityName}` : ""} · {item.durationMinutes} мин</b><small>{formatDate(item.activityDate)} · {statusLabel(item.status)}{item.description ? ` · ${item.description}` : ""}</small></div></article>)}</div></section>
         {me?.competition.endDate && new Date() > new Date(`${me.competition.endDate}T20:59:59Z`) && <section className="section"><div className="final-card"><h3>{user?.displayName} прошёл август в игре</h3><p>{days} активных дней<br/>Максимальная серия — {stats?.maxStreak ?? 0} дней<br/>{stats?.achievementCount ?? 0} достижений<br/>Любимая активность — {stats?.favoriteActivity ?? "не определена"}</p><button className="primary" onClick={() => void shareFinalCard()}>Сохранить или отправить</button></div></section>}
       </div>}
 
-      {tab === "community" && <div className="view">
+      {tab === "community" && <div className="view community-view">
         <section className="report-card"><span className="eyebrow">Без мест и спортивных баллов</span><h2>Двигаемся<br/>вместе</h2><div className="report-stats"><div><b>{community.registeredParticipants}</b><span>участников</span></div><div><b>{community.totalActiveDays}</b><span>активных дней вместе</span></div></div></section>
         <section className="section"><div className="people-list">{community.participants.map((participant) => <article key={participant.id}><span className="person-avatar">{participant.displayName[0]}</span><div><b>{participant.displayName}</b><small>{participant.department || "Без подразделения"} · {participant.activeDays} дней</small></div><span className="series">↗ {participant.currentStreak}</span></article>)}</div></section>
       </div>}
@@ -670,7 +735,7 @@ export default function Home() {
         <section className="section"><div className="admin-tabs">{(["participants", "activities", "achievements", "settings", "tools"] as AdminTab[]).map((value) => <button key={value} className={adminTab === value ? "active" : ""} onClick={() => setAdminTab(value)}>{value === "participants" ? "Участники" : value === "activities" ? "Активности" : value === "achievements" ? "Достижения" : value === "settings" ? "Настройки" : "Инструменты"}</button>)}</div></section>
         {adminTab === "participants" && <section className="section"><label className="note-field">Поиск<input value={participantSearch} onChange={(event) => setParticipantSearch(event.target.value)} placeholder="Имя или подразделение"/></label><div className="people-list">{filteredParticipants.map((participant) => <article key={participant.id}><span className="person-avatar">{participant.displayName[0]}</span><div><b>{participant.displayName}</b><small>{participant.activeDays} дней · {participant.isActive ? "активен" : "отключён"} · уведомления {participant.notificationsEnabled ? "вкл." : "выкл."}</small></div><div className="row-actions"><button onClick={() => void updateParticipant(participant, { isActive: !participant.isActive })}>{participant.isActive ? "Отключить" : "Включить"}</button><button onClick={() => void updateParticipant(participant, { notificationsEnabled: !participant.notificationsEnabled })}>Увед.</button></div></article>)}</div></section>}
         {adminTab === "activities" && <section className="section"><div className="activity-list">{adminActivities.map((item) => <article key={item.activity.id}><span className={`status-dot ${item.activity.status}`}>●</span><div><b>{item.participant} · {item.activity.activityType}</b><small>{item.activity.activityDate} · {item.activity.durationMinutes} мин · {statusLabel(item.activity.status)}</small><div className="row-actions"><button onClick={() => void editActivity(item)}>Изменить</button><button onClick={() => void moderateActivity(item, "approved")}>Подтвердить</button><button onClick={() => void moderateActivity(item, "rejected")}>Отклонить</button><button onClick={() => void removeActivity(item)}>Удалить</button></div></div></article>)}</div></section>}
-        {adminTab === "achievements" && <section className="section"><div className="admin-form"><label className="note-field">Участник<select value={achievementUserId} onChange={(event) => setAchievementUserId(Number(event.target.value))}><option value={0}>Выберите</option>{adminParticipants.map((participant) => <option key={participant.id} value={participant.id}>{participant.displayName}</option>)}</select></label><label className="note-field">Достижение<select value={achievementId} onChange={(event) => setAchievementId(Number(event.target.value))}><option value={0}>Выберите</option>{achievementAdmin?.definitions.map((definition) => <option key={definition.id} value={definition.id}>{definition.emoji} {definition.name}</option>)}</select></label><label className="note-field">Комментарий<input value={adminComment} onChange={(event) => setAdminComment(event.target.value)}/></label><div className="row-actions"><button onClick={() => void changeAchievement("award")}>Присвоить</button><button onClick={() => void changeAchievement("revoke")}>Отозвать</button></div></div><div className="badge-list">{achievementAdmin?.definitions.map((definition) => <article key={definition.id}><span className="achievement-card-thumb"><img src={achievementCardSrc(definition.code)} alt={`Карточка достижения «${definition.name}»`} loading="lazy" onError={(event) => { event.currentTarget.hidden = true; }}/><i aria-hidden="true">{definition.emoji}</i></span><div><b>{definition.name}</b><small>{definition.description} · {definition.isAutomatic ? "автоматическое" : "ручное"}</small></div></article>)}</div></section>}
+        {adminTab === "achievements" && <section className="section"><div className="admin-form"><label className="note-field">Участник<select value={achievementUserId} onChange={(event) => setAchievementUserId(Number(event.target.value))}><option value={0}>Выберите</option>{adminParticipants.map((participant) => <option key={participant.id} value={participant.id}>{participant.displayName}</option>)}</select></label><label className="note-field">Достижение<select value={achievementId} onChange={(event) => setAchievementId(Number(event.target.value))}><option value={0}>Выберите</option>{manualDefinitions?.map((definition) => <option key={definition.id} value={definition.id}>{definition.emoji} {definition.name}</option>)}</select></label><label className="note-field">Комментарий<input value={adminComment} onChange={(event) => setAdminComment(event.target.value)}/></label><div className="row-actions"><button onClick={() => void changeAchievement("award")}>Присвоить</button><button onClick={() => void changeAchievement("revoke")}>Отозвать</button></div></div><div className="badge-list">{achievementAdmin?.definitions.map((definition) => <article key={definition.id}><span className="achievement-card-thumb"><img src={definition.imageUrl ?? achievementCardSrc(definition.code)} alt={`Карточка достижения «${definition.name}»`} loading="lazy" onError={(event) => { event.currentTarget.hidden = true; }}/><i aria-hidden="true">{definition.emoji}</i></span><div><b>{definition.name}</b><small>{definition.description} · {definition.isAutomatic ? "автоматическое" : "ручное"}</small></div></article>)}</div></section>}
         {adminTab === "settings" && <section className="section"><div className="admin-form"><label className="note-field">Время напоминания<input type="time" value={reminderTime} onChange={(event) => setReminderTime(event.target.value)}/></label><h3>Групповая лента</h3><label><input type="checkbox" checked={groupFeedEnabled} onChange={e => setGroupFeedEnabled(e.target.checked)}/> Лента включена</label><label><input type="checkbox" checked={activityDigestEnabled} onChange={e => setActivityDigestEnabled(e.target.checked)}/> Дайджест активностей</label><label><input type="checkbox" checked={publishEachActivityEnabled} onChange={e => setPublishEachActivityEnabled(e.target.checked)}/> Публиковать каждую активность с фото</label><label className="note-field">Интервал, минут<input type="number" min={1} max={120} value={digestInterval} onChange={e => setDigestInterval(Number(e.target.value))}/></label><label><input type="checkbox" checked={achievementAnnouncementsEnabled} onChange={e => setAchievementAnnouncementsEnabled(e.target.checked)}/> Новые бейджи</label><label><input type="checkbox" checked={leaderboardAnnouncementsEnabled} onChange={e => setLeaderboardAnnouncementsEnabled(e.target.checked)}/> Лидерборд</label><label className="note-field">Дневной лидерборд<input type="time" value={leaderboardDayTime} onChange={e => setLeaderboardDayTime(e.target.value)}/></label><label className="note-field">Вечерний лидерборд<input type="time" value={leaderboardEveningTime} onChange={e => setLeaderboardEveningTime(e.target.value)}/></label><label><input type="checkbox" checked={dailySummaryEnabled} onChange={e => setDailySummaryEnabled(e.target.checked)}/> Итоги дня</label><label className="note-field">Время итогов<input type="time" value={dailySummaryTime} onChange={e => setDailySummaryTime(e.target.value)}/></label><label className="note-field">Комментарий<input value={adminComment} onChange={(event) => setAdminComment(event.target.value)}/></label><button className="primary" onClick={() => void saveSettings()}>Сохранить настройки</button></div><div className="settings-list"><a href="/api/admin/export?format=csv"><span>⇩</span><div><b>Скачать CSV</b><small>Participants, Activities, Achievements, Audit</small></div><i>›</i></a></div></section>}
         {adminTab === "tools" && <section className="section"><div className="admin-form"><h3>Рассылка</h3><label className="note-field">Аудитория<select value={broadcastAudience} onChange={(event) => setBroadcastAudience(event.target.value)}><option value="all_active">Все активные</option><option value="without_today">Без активности сегодня</option><option value="minimum_active_days">С минимумом активных дней</option></select></label>{broadcastAudience === "minimum_active_days" && <label className="note-field">Минимум дней<input type="number" min={0} max={31} value={broadcastMinimum} onChange={(event) => setBroadcastMinimum(Number(event.target.value))}/></label>}<label className="note-field">Сообщение<input value={broadcastMessage} onChange={(event) => setBroadcastMessage(event.target.value)}/></label><div className="row-actions"><button onClick={() => void previewBroadcast(false)}>Preview</button><button onClick={() => void previewBroadcast(true)}>Подтвердить отправку</button></div><small>{broadcastPreview}</small><h3>Розыгрыш</h3><label className="note-field">Run ID<input value={drawRunId} onChange={(event) => setDrawRunId(event.target.value)} placeholder="Например august-2026-final"/></label><button className="primary" onClick={() => void runDraw()}>Провести розыгрыш</button><small>{drawResult}</small></div><div className="settings-list"><button className="danger-action" onClick={openCompetitionReset}><span>↺</span><div><b>Подготовить ноябрьский конкурс</b><small>Новый период 1–27 ноября. История и победители сохраняются.</small></div><i>›</i></button></div></section>}
       </div>}
@@ -681,12 +746,12 @@ export default function Home() {
 
     {selectedContest===me?.competition.id&&!me?.registered && <div className="modal-backdrop"><section className="modal"><span className="eyebrow">GOSUP GAMES | Движение каждый день</span><h2>Движение каждый день</h2><p>В период конкурса отмечайте осознанную физическую активность длительностью от 20 минут.</p><button className="text-button" onClick={() => setShowRules(true)}>Прочитать полные правила</button><label className="note-field">Отображаемое имя<input maxLength={120} value={name} onChange={(event) => setName(event.target.value)}/></label><label className="note-field">Подразделение<input maxLength={120} value={department} onChange={(event) => setDepartment(event.target.value)} placeholder="Необязательно"/></label><button className="primary" onClick={() => void register()}>Вступить в игру</button></section></div>}
 
-    {showCheckin && <div className="modal-backdrop"><section className="modal"><button className="modal-close" onClick={() => setShowCheckin(false)}>×</button><span className="eyebrow">Активность дня</span><h2>Что сегодня делали?</h2><label className="note-field">Вид активности<select value={activityType} onChange={(event) => setActivityType(event.target.value)}>{activityTypes.map((type) => <option key={type}>{type}</option>)}</select></label>{activityType === "Другое" && <label className="note-field">Название активности<input maxLength={120} value={customActivityName} onChange={(event) => setCustomActivityName(event.target.value)}/><small>{fieldErrors.customActivityName?.[0]}</small></label>}<label className="note-field">Продолжительность, минут<input type="text" inputMode="numeric" pattern="[0-9]*" enterKeyHint="done" maxLength={4} value={durationMinutes} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setDurationMinutes(event.target.value.replace(/\D/g, "").replace(/^0+(?=\d)/, ""))}/><small>{fieldErrors.durationMinutes?.[0]}</small></label><label className="note-field">Описание<input maxLength={300} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Необязательно"/></label><label className="photo-proof">Фото подтверждения (1–2)<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => void selectEvidencePhotos(event)}/><span className="photo-proof-grid">{evidencePhotos.map((photo, index) => <img key={index} src={photo} alt={`Подтверждение ${index + 1}`}/>)}</span><small>{fieldErrors.evidencePhotos?.[0] || "Обязательно приложите одно или два фото"}</small></label><button className="primary" onClick={() => void checkin()}>Сохранить активность</button></section></div>}
+    {showCheckin && <div className="modal-backdrop"><section className="modal"><div className="activity-modal-heading"><span className="eyebrow">Активность дня</span><button className="modal-close" aria-label="Закрыть форму активности" onClick={() => setShowCheckin(false)}>×</button></div><h2>Что сегодня делали?</h2><label className="note-field">Вид активности<select value={activityType} onChange={(event) => { setActivityType(event.target.value); setOutdoorChoice(undefined); }}>{activityTypes.map((type) => <option key={type}>{type}</option>)}</select></label>{decemberOpen && <label className="outdoor-field"><input type="checkbox" checked={isOutdoorActivity(activityType, outdoorChoice)} onChange={(event) => setOutdoorChoice(event.target.checked)}/> Тренировка на открытом воздухе</label>}{activityType === "Другое" && <label className="note-field">Название активности<input maxLength={120} value={customActivityName} onChange={(event) => setCustomActivityName(event.target.value)}/><small>{fieldErrors.customActivityName?.[0]}</small></label>}<label className="note-field">Продолжительность, минут<input type="text" inputMode="numeric" pattern="[0-9]*" enterKeyHint="done" maxLength={4} value={durationMinutes} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setDurationMinutes(event.target.value.replace(/\D/g, "").replace(/^0+(?=\d)/, ""))}/><small>{fieldErrors.durationMinutes?.[0]}</small></label><label className="note-field">Описание<input maxLength={300} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Необязательно"/></label><label className="photo-proof">Фото подтверждения (1–2)<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => void selectEvidencePhotos(event)}/><span className="photo-proof-grid">{evidencePhotos.map((photo, index) => <img key={index} src={photo} alt={`Подтверждение ${index + 1}`}/>)}</span><small>{fieldErrors.evidencePhotos?.[0] || "Обязательно приложите одно или два фото"}</small></label><button className={decemberOpen ? "primary winter-save-activity" : "primary"} onClick={() => void checkin()}>Сохранить активность</button></section></div>}
 
     {showRules && <div className="modal-backdrop"><section className="modal rules-modal"><button className="modal-close" onClick={() => setShowRules(false)}>×</button><span className="eyebrow">Правила</span><h2>Движение каждый день</h2><p>Игровой день: 00:00–23:59 по Москве. Подходит любая выделенная физическая активность от 20 минут. К каждой активности обязательно приложите фото из приложения или с часов. Если такой возможности нет — сфотографируйте себя рядом с местом или инвентарём для спортивной активности. Несколько тренировок можно сохранить, но календарный день и серия увеличиваются максимум на один. Пропуск обнуляет текущую серию, но не исключает из игры. 20 активных дней дают допуск к розыгрышу. Спортивные результаты участников не сравниваются.</p><b>Не важно, что ты делаешь. Важно — не останавливаться.</b></section></div>}
     {showCompetitionReset && <div className="modal-backdrop"><section className="modal"><button className="modal-close" onClick={() => setShowCompetitionReset(false)}>×</button><span className="eyebrow">Сохранение истории</span><h2>Подготовить ноябрьский конкурс</h2><p>Конкурс 1–27 ноября 2026. Участники, активности и победители августа сохраняются.</p><label className="note-field">Название конкурса<input readOnly maxLength={160} value={competitionName} onChange={(event) => setCompetitionName(event.target.value)}/></label><label className="note-field">Дата начала<input readOnly type="date" value={competitionStartDate} onChange={(event) => setCompetitionStartDate(event.target.value)}/></label><label className="note-field">Дата окончания<input readOnly type="date" value={competitionEndDate} onChange={(event) => setCompetitionEndDate(event.target.value)}/></label><label className="note-field">Для подтверждения введите «НАЧАТЬ ЗАНОВО»<input value={competitionResetConfirmation} onChange={(event) => setCompetitionResetConfirmation(event.target.value)}/></label><button className="primary danger" disabled={competitionResetConfirmation !== "НАЧАТЬ ЗАНОВО" || !competitionName.trim() || !competitionStartDate || !competitionEndDate} onClick={() => void resetCompetition()}>Подготовить ноябрь</button></section></div>}
     {showAvatarEditor && <div className="modal-backdrop"><section className="modal avatar-modal"><button className="modal-close" onClick={() => setShowAvatarEditor(false)}>×</button><span className="eyebrow">Профиль</span><h2>Ваше фото</h2><div className="avatar-preview">{avatarPhoto ? <img src={avatarPhoto} alt="Текущая фотография профиля"/> : <span>{initials}</span>}</div><p>Выберите фотографию — мы аккуратно обрежем её по центру. Она сохранится только на этом устройстве.</p><input ref={avatarInput} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => void selectAvatar(event)}/><button className="primary" onClick={() => avatarInput.current?.click()}>{avatarPhoto ? "Заменить фото" : "Выбрать фото"}</button>{avatarPhoto && <button className="text-button avatar-remove" onClick={removeAvatar}>Удалить фото</button>}</section></div>}
-    {achievementToast && <div className="modal-backdrop"><section className="modal achievement-modal"><div className="achievement-modal-art"><img src={achievementCardSrc(achievementToast.code)} alt={`Карточка достижения «${achievementToast.name}»`} onError={(event) => { event.currentTarget.hidden = true; }}/><span aria-hidden="true">{achievementToast.emoji}</span></div><div className="achievement-counter">Новое достижение{achievementQueue.length > 1 ? ` · ещё ${achievementQueue.length - 1}` : ""}</div><h2>{achievementToast.name}</h2><p>{achievementToast.description}</p><button className="primary" onClick={dismissAchievementToast}>{achievementQueue.length > 1 ? `Следующее (${achievementQueue.length - 1})` : "Продолжить"}</button></section></div>}
+    {achievementToast && <div className="modal-backdrop"><section className="modal achievement-modal"><div className="achievement-modal-art"><img src={achievementToast.imageUrl ?? achievementCardSrc(achievementToast.code)} alt={`Карточка достижения «${achievementToast.name}»`} onError={(event) => { event.currentTarget.hidden = true; }}/><span aria-hidden="true">{achievementToast.emoji}</span></div><div className="achievement-counter">Новое достижение{achievementQueue.length > 1 ? ` · ещё ${achievementQueue.length - 1}` : ""}</div><h2>{achievementToast.name}</h2><p>{achievementToast.description}</p><button className="primary" onClick={dismissAchievementToast}>{achievementQueue.length > 1 ? `Следующее (${achievementQueue.length - 1})` : "Продолжить"}</button></section></div>}
     {toast && <div className="toast">{toast}</div>}
   </main>;
 }

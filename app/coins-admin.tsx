@@ -10,7 +10,10 @@ export default function CoinsAdmin(){
  const [kind,setKind]=useState<"virtual"|"real">("virtual");
  const [message,setMessage]=useState("");
  async function load(){const r=await fetch("/api/admin/coins");const d=await r.json();if(!r.ok)throw Error(d.error);setOrders(d.orders);setSummary(d.summary);}
- useEffect(()=>{void load().catch(e=>setMessage(String(e)));},[]);
+ useEffect(() => {
+  const timer = window.setTimeout(() => void load().catch(e => setMessage(String(e))), 0);
+  return () => window.clearTimeout(timer);
+ }, []);
  async function action(body:object){
   try{const r=await fetch("/api/admin/coins",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error);setMessage("Сохранено");await load();}
   catch(e){setMessage(e instanceof Error?e.message:String(e));}

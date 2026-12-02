@@ -44,6 +44,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         {/* Telegram requires its SDK in the head before application scripts. Keep
             this synchronous so mobile clients initialize WebApp and initData in
             the documented order. */}
+        {/* eslint-disable-next-line @next/next/no-sync-scripts -- Telegram needs initData before app hydration. */}
         <script src="https://telegram.org/js/telegram-web-app.js?63" />
         <script dangerouslySetInnerHTML={{ __html: telegramBootstrap }} />
       </head>

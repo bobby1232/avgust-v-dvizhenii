@@ -142,7 +142,7 @@ async function sendStreaks(chatId: string): Promise<void> {
   today.setHours(0, 0, 0, 0);
   const ranking = [...grouped.values()].map((item) => {
     const set = new Set(item.dates);
-    let cursor = new Date(today);
+    const cursor = new Date(today);
     if (!set.has(cursor.toISOString().slice(0, 10))) cursor.setDate(cursor.getDate() - 1);
     let streak = 0;
     while (set.has(cursor.toISOString().slice(0, 10))) { streak += 1; cursor.setDate(cursor.getDate() - 1); }

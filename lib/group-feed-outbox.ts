@@ -1,6 +1,6 @@
 import { groupFeedEvents } from "@/db/schema";
 
-type Inserter = { insert: (table: typeof groupFeedEvents) => any };
+type Inserter = Pick<typeof import("@/db/client").db, "insert">;
 
 export function activityFeedPayload(activity: {
   id: number; userId: number; activityDate: string; activityType: string;
