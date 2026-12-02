@@ -4,6 +4,7 @@ import { activities, activityDays, achievementDefinitions, auditLogs, contestSet
 import { activeCompetition, communityData, favoriteActivity, userStats } from "./data";
 import { competitionPhase, getCompetitionDate } from "./competition-time";
 import { achievementCardDataUrl } from "./achievement-card";
+import { winterAchievementImage } from "./winter-contest";
 import { getGroupFeedSchedule, getMoscowTime } from "./group-feed-schedule";
 import { escapeTelegramHtml as h, sendLongTelegramMessage, sendTelegramPhotoPost, TelegramApiError } from "./telegram-bot";
 
@@ -47,6 +48,7 @@ async function claimEvents(competitionId: number, digestIntervalMinutes: number,
             THEN jsonb_array_length(payload->'evidencePhotos') > 0 ELSE false END
           OR created_at <= now() - ($3 * interval '1 minute'))
         AND (status='pending' OR status='failed') AND attempt_count < $2
+        AND sent_at IS NULL AND telegram_message_id IS NULL
       ORDER BY available_at,id FOR UPDATE SKIP LOCKED LIMIT 100
     ) UPDATE group_feed_events e SET status='processing', attempt_count=e.attempt_count+1,
       last_attempt_at=now(), updated_at=now(), error_message=NULL FROM picked WHERE e.id=picked.id RETURNING e.*`,
@@ -246,9 +248,15 @@ export async function processGroupFeed(now = new Date()) {
       .from(userAchievements)
       .innerJoin(users, eq(users.id, userAchievements.userId))
       .innerJoin(achievementDefinitions, eq(achievementDefinitions.id, userAchievements.achievementId))
-      .where(and(eq(userAchievements.id, Number(event.entityId)), isNull(userAchievements.revokedAt)))
+      .where(and(
+        eq(userAchievements.id, Number(event.entityId)),
+        eq(userAchievements.competitionId, competition.id),
+        isNull(userAchievements.revokedAt),
+      ))
       .limit(1);
-    if (!award) {
+    const eventVersion = event.payload.eventVersion;
+    if (!award || (winterAchievementImage(award.definition.code)
+      && typeof eventVersion === "string" && eventVersion !== award.row.awardedAt.toISOString())) {
       await finish([event], "skipped");
       result.skipped++;
       continue;
@@ -261,22 +269,27 @@ export async function processGroupFeed(now = new Date()) {
       h(award.definition.description),
       `Серия: <b>${stats.currentStreak}</b> · активных дней: <b>${stats.activeDays}</b>`,
       "Поздравим реакциями! 👏", "", "Открыть приложение: @Gosup_comp_bot"].join("\n");
+    let messageId: number;
     try {
       const card = await achievementCardDataUrl(award.definition.code);
-      let id: number;
-      if (card) {
-        id = (await sendTelegramPhotoPost(chatId, [card], text)).message_id;
-      } else {
-        id = (await sendLongTelegramMessage(chatId, text)).at(-1)!.message_id;
+      if (!card && winterAchievementImage(award.definition.code)) {
+        throw new Error("Winter achievement image is unavailable");
       }
-      await finish([event], "sent", id);
-      await audit("GROUP_ACHIEVEMENT_SENT", competition.id, [event], "achievement", id);
-      result.achievementsPublished++;
+      if (card) {
+        messageId = (await sendTelegramPhotoPost(chatId, [card], text)).message_id;
+      } else {
+        messageId = (await sendLongTelegramMessage(chatId, text)).at(-1)!.message_id;
+      }
     } catch (error) {
       await finish([event], "failed", undefined, error);
       await audit("GROUP_PUBLICATION_FAILED", competition.id, [event], "achievement", undefined, "failed");
       result.failed++;
+      continue;
     }
+    await finish([event], "sent", messageId);
+    await audit("GROUP_ACHIEVEMENT_SENT", competition.id, [event], "achievement", messageId)
+      .catch(() => console.error("[group-feed.achievement-audit] Could not record confirmed Telegram delivery"));
+    result.achievementsPublished++;
   }
 
   for (const event of events.filter((item) =>

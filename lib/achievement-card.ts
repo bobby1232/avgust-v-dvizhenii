@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { winterAchievementImage, winterAchievements } from "./winter-contest.ts";
 
-export const achievementCardCodes = [
+const ordinaryAchievementCardCodes = [
   "STREAK_3",
   "STREAK_7",
   "STREAK_14",
@@ -20,21 +21,27 @@ export const achievementCardCodes = [
   "RETURN",
 ] as const;
 
+export const achievementCardCodes = [
+  ...ordinaryAchievementCardCodes,
+  ...winterAchievements.map(({ code }) => code),
+] as const;
+
 export type AchievementCardCode = typeof achievementCardCodes[number];
 
-const knownCodes = new Set<string>(achievementCardCodes);
+const knownCodes = new Set<string>(ordinaryAchievementCardCodes);
 const dataUrlCache = new Map<string, Promise<string | null>>();
 
 export function achievementCardUrl(code: string): string | null {
-  return knownCodes.has(code) ? `/achievements/${code}.jpg` : null;
+  return winterAchievementImage(code) ?? (knownCodes.has(code) ? `/achievements/${code}.jpg` : null);
 }
 
 export async function achievementCardDataUrl(code: string): Promise<string | null> {
-  if (!knownCodes.has(code)) return null;
+  const url = achievementCardUrl(code);
+  if (!url) return null;
   const cached = dataUrlCache.get(code);
   if (cached) return cached;
 
-  const loaded = readFile(join(process.cwd(), "public", "achievements", `${code}.jpg`))
+  const loaded = readFile(join(process.cwd(), "public", url.slice(1)))
     .then((buffer) => `data:image/jpeg;base64,${buffer.toString("base64")}`)
     .catch((error: unknown) => {
       console.error(`[achievement-card:${code}]`, error instanceof Error ? error.message : error);
