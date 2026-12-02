@@ -10,6 +10,7 @@ import {
 } from "@/db/schema";
 import { ApiError } from "./api";
 import { getCompetitionDate } from "./competition-time";
+import { seasonalAchievementImage } from "./winter-contest";
 import { winterAchievementProgress } from "./achievement-rules";
 import { calculateProgress } from "./progress-service";
 
@@ -98,7 +99,7 @@ export async function userStats(userId: number, competitionId: number) {
     achievementCount: achievements.length,
     achievements: achievements.map((item) => {
       const seasonal = winterByCode.get(item.code);
-      return seasonal ? { ...item, ...seasonal } : item;
+      return seasonal ? { ...item, ...seasonal } : { ...item, imageUrl: seasonalAchievementImage(item.code, competition) };
     }),
     seasonCollection,
   };
