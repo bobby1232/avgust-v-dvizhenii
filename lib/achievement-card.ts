@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { winterAchievementImage, winterAchievements } from "./winter-contest.ts";
+import { seasonalAchievementImage, winterAchievementImage, winterAchievements } from "./winter-contest.ts";
 
 const ordinaryAchievementCardCodes = [
   "STREAK_3",
@@ -31,14 +31,16 @@ export type AchievementCardCode = typeof achievementCardCodes[number];
 const knownCodes = new Set<string>(ordinaryAchievementCardCodes);
 const dataUrlCache = new Map<string, Promise<string | null>>();
 
-export function achievementCardUrl(code: string): string | null {
-  return winterAchievementImage(code) ?? (knownCodes.has(code) ? `/achievements/${code}.jpg` : null);
+type Contest = Parameters<typeof seasonalAchievementImage>[1];
+
+export function achievementCardUrl(code: string, contest?: Contest): string | null {
+  return seasonalAchievementImage(code, contest) ?? winterAchievementImage(code) ?? (knownCodes.has(code) ? `/achievements/${code}.jpg` : null);
 }
 
-export async function achievementCardDataUrl(code: string): Promise<string | null> {
-  const url = achievementCardUrl(code);
+export async function achievementCardDataUrl(code: string, contest?: Contest): Promise<string | null> {
+  const url = achievementCardUrl(code, contest);
   if (!url) return null;
-  const cached = dataUrlCache.get(code);
+  const cached = dataUrlCache.get(url);
   if (cached) return cached;
 
   const loaded = readFile(join(process.cwd(), "public", url.slice(1)))
@@ -47,6 +49,6 @@ export async function achievementCardDataUrl(code: string): Promise<string | nul
       console.error(`[achievement-card:${code}]`, error instanceof Error ? error.message : error);
       return null;
     });
-  dataUrlCache.set(code, loaded);
+  dataUrlCache.set(url, loaded);
   return loaded;
 }

@@ -271,7 +271,7 @@ export async function processGroupFeed(now = new Date()) {
       "Поздравим реакциями! 👏", "", "Открыть приложение: @Gosup_comp_bot"].join("\n");
     let messageId: number;
     try {
-      const card = await achievementCardDataUrl(award.definition.code);
+      const card = await achievementCardDataUrl(award.definition.code, competition);
       if (!card && winterAchievementImage(award.definition.code)) {
         throw new Error("Winter achievement image is unavailable");
       }

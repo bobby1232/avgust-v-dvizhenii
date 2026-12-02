@@ -36,3 +36,18 @@ export function winterAchievementImage(code: string) {
   const definition = winterAchievements.find((item) => item.code === code);
   return definition ? `/achievements/winter/${definition.image}` : undefined;
 }
+
+// Visual variants only: never use this map to determine award eligibility.
+export const ordinaryWinterArtwork: Readonly<Record<string, string>> = {
+  STREAK_3: "start.jpg", STREAK_7: "stability.jpg", STREAK_14: "discipline.jpg",
+  STREAK_21: "unstoppable.jpg", STREAK_31: "31_days.jpg",
+  RUNNER: "runner.jpg", WORKOUT: "pullups.jpg", EARLY_START: "early_start.jpg",
+  FAMILY: "family.jpg", WITH_FRIEND: "together.jpg", BAD_WEATHER: "weather.jpg",
+  RECOVERY: "recovery.jpg", TRY_NEW: "new_activity.jpg", WEEKEND: "weekend.jpg", RETURN: "comeback.jpg",
+};
+
+export function seasonalAchievementImage(code: string, contest?: { startDate: string; endDate: string | null } | null): string | undefined {
+  if (!isDecemberContest(contest)) return undefined;
+  const ordinary = ordinaryWinterArtwork[code];
+  return winterAchievementImage(code) ?? (ordinary ? `/achievements/winter/${ordinary}` : undefined);
+}
