@@ -1,7 +1,7 @@
-import part0 from "./welcome-banner-part-0";
-import part1 from "./welcome-banner-part-1";
-import part2 from "./welcome-banner-part-2";
-import part3 from "./welcome-banner-part-3";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 
-export const welcomeBannerDataUrl =
-  `data:image/jpeg;base64,${part0}${part1}${part2}${part3}`;
+export async function welcomeBannerDataUrl(): Promise<string> {
+  const banner = await readFile(join(process.cwd(), "public", "bot", "december-2026-welcome.jpg"));
+  return `data:image/jpeg;base64,${banner.toString("base64")}`;
+}
