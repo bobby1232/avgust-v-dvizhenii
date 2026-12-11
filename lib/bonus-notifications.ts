@@ -2,7 +2,7 @@ import { getPool } from "@/db/client";
 import { deliverNotification } from "./notification-delivery";
 import { appUrl, sendTelegramMessage } from "./telegram-bot";
 import { activeCompetition } from "./data";
-export type BonusAnnouncement = { code:string; date:string; opensAt:string; deadline:string; text:string; photoPath?:string };
+export type BonusAnnouncement = { code:string; date:string; opensAt:string; deadline:string; text:string; photoPath?:string; groupOnly?:boolean };
 // Approved challenges only. Future challenges are added here without creating Railway services.
 // The first challenge is owned by the legacy job until explicitly migrated: do not resend ambiguous legacy failures.
 export const bonusAnnouncements: readonly BonusAnnouncement[] = [{
@@ -12,6 +12,10 @@ export const bonusAnnouncements: readonly BonusAnnouncement[] = [{
 }, {
  code:"evening_rush",date:"2026-12-07",opensAt:"2026-12-06T00:00:00+03:00",deadline:"2026-12-07T00:00:00+03:00",
  text:"🌙 <b>БОНУСНОЕ ИСПЫТАНИЕ №2 — ВЕЧЕРНИЙ РЫВОК</b>\n\nУтро мы уже покорили. Теперь покорим вечер!\n\n📅 7 декабря\n⏰ 18:00–23:59 МСК\n🎯 Пройти не менее 5 000 шагов за указанный период.\n\n📲 Опубликуй в ветке конкурса скриншот из любого приложения физической активности, подтверждающий шаги за этот период. Если приложение показывает только итог за день, приложи два скриншота — до и после активности.\n\n🎁 Награда: <b>+15 GOSUP Coins</b> и достижение «Вечерний рывок».\nНаграда начисляется после ручной проверки публикаций.\n\n❄️ GOSUP — зима в движении!"
+}, {
+ code:"comfort_zone",date:"2026-12-12",opensAt:"2026-12-11T00:00:00+03:00",deadline:"2026-12-12T00:00:00+03:00",
+ text:"🏅 <b>Выход из зоны комфорта</b>\n\nЗавтра, 12 декабря, попробуй вид активности, который ещё не отмечал в GOSUP в этом декабре. Отметь его в мини-приложении до 23:59 МСК. Если это твоя первая активность за месяц, она тоже считается.\n\n🪙 <b>+15 GOSUP Coins</b> за выполнение. Начислим один раз после ручной проверки.",
+ groupOnly:true,
 }];
 // Claim a group announcement once. An ambiguous Telegram result is never auto-retried.
 async function sendBonusGroup(competitionId:number, challenge:BonusAnnouncement) {
@@ -37,6 +41,7 @@ async function sendBonusGroup(competitionId:number, challenge:BonusAnnouncement)
  try {
   const m=await sendTelegramMessage(chat,challenge.text,{buttonText:"Открыть GOSUP",buttonUrl:appUrl()});
   await pool.query("UPDATE audit_logs SET result='success',payload=jsonb_build_object('messageId',$2::text) WHERE action='bonus.challenge.publication' AND entity_id=$1",[key,String(m.message_id)]);
+  if(challenge.groupOnly) console.info("GOSUP bonus group announcement sent",challenge.code,challenge.date,m.message_id);
   return "sent";
  }catch{
   await pool.query("UPDATE audit_logs SET result='failed' WHERE action='bonus.challenge.publication' AND entity_id=$1",[key]);
@@ -49,7 +54,8 @@ export async function sendBonusAnnouncements(now=new Date()){
  if(competition.startDate!=="2026-12-01"||competition.endDate!=="2026-12-31")return result;
  for(const challenge of bonusAnnouncements){
   if(now.getTime()<Date.parse(challenge.opensAt)||now.getTime()>=Date.parse(challenge.deadline))continue;
-  if(challenge.code==="evening_rush"){try{result.group=await sendBonusGroup(competition.id,challenge);}catch{result.group="failed";}}
+  if(challenge.code==="evening_rush"||challenge.groupOnly){try{result.group=await sendBonusGroup(competition.id,challenge);}catch{result.group="failed";}}
+  if(challenge.groupOnly) continue;
   const recipients=await getPool().query("SELECT id,telegram_id FROM users WHERE is_active AND notifications_enabled ORDER BY id");
   for(const u of recipients.rows){
    const status=await deliverNotification({competitionId:competition.id,userId:Number(u.id),telegramId:String(u.telegram_id),type:"bonus_"+challenge.code,date:challenge.date,text:challenge.text,buttonText:"Отметить активность",buttonUrl:appUrl(),photoUrl:challenge.photoPath?appUrl()+challenge.photoPath:undefined});
